@@ -1,0 +1,53 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_long
+#$ -t 1-2
+# Optional: long color phase. Task 1 = L1 (lr 0.05), task 2 = L2 (lr 0.01); one seed per GPU.
+# 64 color epochs, then shape phase from N = 0, 16, 32, 64. Saves are sparse by default
+# (the branch points and the ends); pass SCHEDULE=dense for every half epoch.
+# Submit: qsub jobs/cmnist_long.qsub                    (seeds 0 1)   Resubmit to resume.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 022
+export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
+nvidia-smi -L
+# Use the GPUs the scheduler assigned (CUDA_VISIBLE_DEVICES, e.g. "2,3"); default 0,1.
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+SCHEDULE=${SCHEDULE:-sparse}
+LRS=(0.05 0.01)
+LR=${LRS[$((SGE_TASK_ID - 1))]}
+read -r -a ITEMS <<< "${SEEDS:-0 1}"
+if [ "${#ITEMS[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#ITEMS[@]} GPUs but only ${#GPUS[@]} assigned (${GPUS[*]})" >&2
+  exit 2
+fi
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+long_run() {  # seed, GPU
+  local n args
+  args=(--lr "$LR" --phase1-epochs 64 --seed "$1" --save-schedule "$SCHEDULE" --num-workers 3)
+  CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase1.json "${args[@]}" \
+      --durations 0 16 32 64 || return
+  for n in 0 16 32 64; do
+    CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase2.json "${args[@]}" \
+        --branch-n "$n" || return
+  done
+}
+pids=()
+for i in "${!ITEMS[@]}"; do
+  long_run "${ITEMS[$i]}" "${GPUS[$i]}" &
+  pids+=($!)
+done
+wait_all
+# Plots read every log, so this may draw partial data while other jobs are still running.
+python -m plasticity.plot --root . --experiment cmnist || true

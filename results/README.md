@@ -37,10 +37,15 @@ Plasticity ratio = Phase-2 steps to reach 90% of the control's final random-colo
 | 16 | 176 | **3.81** |
 
 - Figures:
-  - **`switch.png`: the loss figure to present.** Training loss (log scale) and shape accuracy for the first 512 steps after the switch, one line per N. The loss starts at about 10–15: the network is still answering by color, so it is confidently wrong. Longer color phases (N = 16 most) recover more slowly.
+  - **`switch.png`: the loss figure to present.** Training loss (log scale) and shape accuracy for the first 512 steps after the switch, one line per N. The loss starts at about 9–15: the network is still answering by color, so it is confidently wrong. Longer color phases (N = 16 most) recover more slowly.
   - `overlay.png`: shape learning in Phase 2 for every N, over the whole phase.
   - `branch_N{n}.png`: both phases for one branch, with the switch marked. The loss panel is on a log scale and leaves out the start-up steps < 64.
+  - `baseline.png`: fresh networks trained on one color mix each, with no switch. B1 (color always matches) and B5 (random colors) so far; the 75/25, 50/50 and 25/75 mixes are not run yet.
+  - `switch_simple_N8.png`: the switch at N = 8 with one line per panel (training loss, shape test).
   - `plasticity_table.csv`: the table above.
+  - `plasticity_table_20ep.csv`: the same table judged at 20 shape epochs; it stays the same after the runs are extended to 40.
+  - `flatness.csv`: is each run's loss flat? After the switch (rule B), 11 of 12 runs are flat at 20 epochs. N = 2, seed 1 is not: its shape-test loss has a jump of 2.5× the median (limit 2×).
+  - `sweep_table.csv`: the settings table. Only the Ref row has results; a blank ratio means not run yet, or N = 0 unstable.
 - **Caveats:**
   - Only 2 seeds so far.
   - The slowdown is temporary: every branch reaches about 99%.

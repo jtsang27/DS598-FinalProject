@@ -5,6 +5,8 @@ import json
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
+DEFAULT_PHASE1_EPOCHS = 16
+
 
 @dataclass
 class RunConfig:
@@ -16,11 +18,12 @@ class RunConfig:
     weight_decay: float = 5e-4
     batch_size: int = 128
     total_steps: int = 65536  # cifar only
-    phase1_epochs: int = 16
+    phase1_epochs: int = DEFAULT_PHASE1_EPOCHS
     durations: list[int] = field(default_factory=lambda: [0, 1, 2, 4, 8, 16])
     phase2_epochs: int = 20
     branch_n: int | None = None  # phase 2 only
     color_corr: float = 1.0
+    batch_norm: bool = True
     eval_size: int = 10000
     save_schedule: str = "dense"  # "dense" | "sparse"
     amp: bool = True
@@ -58,6 +61,11 @@ def run_id(cfg: RunConfig) -> str:
            f"_bs{cfg.batch_size}_seed{cfg.seed}")
     if cfg.experiment.startswith("cmnist"):
         rid += f"_color{cfg.color_corr:.2f}"
+    # Suffixes only for non-default values, so run ids made before these settings stay valid.
+    if not cfg.batch_norm:
+        rid += "_nobn"
+    if cfg.experiment.startswith("cmnist") and cfg.phase1_epochs != DEFAULT_PHASE1_EPOCHS:
+        rid += f"_p1ep{cfg.phase1_epochs}"
     if cfg.experiment == "cmnist_phase2":
         rid += f"_N{cfg.branch_n}ep"
     return rid

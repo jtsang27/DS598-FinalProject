@@ -91,7 +91,10 @@ def save_checkpoint(path: Path, model: nn.Module, cfg: RunConfig, *, step: int, 
 def load_checkpoint(path, device: str = "cpu") -> tuple[nn.Module, dict]:
     """Rebuild the model from a checkpoint; returns (eval-mode model, info without state)."""
     ckpt = torch.load(path, map_location=device, weights_only=False)
-    model = resnet18_cifar(alpha=1.0)  # weights come from the file, so alpha is irrelevant here
+    # Weights come from the file, so alpha is irrelevant. Files saved before the batch_norm
+    # setting existed have batch norm on.
+    batch_norm = (ckpt.get("config") or {}).get("batch_norm", True)
+    model = resnet18_cifar(alpha=1.0, batch_norm=batch_norm)
     model.load_state_dict(ckpt["model_state"])
     model.to(device).eval()
     info = {k: v for k, v in ckpt.items() if k not in _STATE_KEYS}

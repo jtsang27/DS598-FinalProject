@@ -38,6 +38,16 @@ qsub jobs/cmnist_phase1.qsub                                  # Colored-MNIST Ph
 qsub -hold_jid cmnist_p1 jobs/cmnist_phase2.qsub              # Phase 2, seed 0: array of 3 tasks (N = 0 1 | 2 4 | 8 16), waits for Phase 1
 qsub -hold_jid cmnist_p1 -v SEED=1 jobs/cmnist_phase2.qsub    # Phase 2, seed 1 (later seeds: -v SEED=k,SCHEDULE=sparse)
 
+# Second round (see doc/experiment-handoff.md)
+qsub jobs/cmnist_baselines.qsub                               # mixed-color baselines 75/25, 50/50, 25/75; seeds 0 and 1
+DRY=1 bash jobs/submit_sweep.sh round 1                       # settings table: print the qsub command for a round (1-5) ...
+bash jobs/submit_sweep.sh round 1                             # ... and submit it; or: bash jobs/submit_sweep.sh rows "01 13"
+qsub jobs/cmnist_extend.qsub                                  # continue all 12 switch runs (seeds 0, 1) from 20 to 40 shape epochs
+qsub -t 1 -v ROW=07,SEEDS=0 jobs/cmnist_extend.qsub           # same, only N = 0 and 16 of one settings row
+qsub -v SEEDS="2 3" jobs/cmnist_phase1.qsub                   # seeds 2-4: color phase (then SEEDS="4") ...
+qsub -hold_jid cmnist_p1 -v SEED=2,EPOCHS=40 jobs/cmnist_phase2.qsub   # ... then the switch with 40 shape epochs (SEED=2, 3, 4)
+qsub jobs/cmnist_long.qsub                                    # optional: 64-epoch color phase (L1, L2)
+
 bash jobs/interactive.sh             # interactive 2-GPU shell for debugging
 ```
 
@@ -47,6 +57,8 @@ bash jobs/interactive.sh             # interactive 2-GPU shell for debugging
 - **Status:** `qstat -u $USER`. Delete a job with `qdel <job-id>`.
 - **Output:** job logs in `logs/sge/<name>.o<job-id>`; per-run `metrics.csv` in `logs/<experiment>/<run_id>/`; figures in `figures/<experiment>/`; checkpoints in `checkpoints/<experiment>/<run_id>/` (listed in `checkpoints/manifest.csv`).
 - **Resuming:** if a job hits its time limit or fails (and is no longer in `qstat`), submit the same `qsub` command again (same `SEEDS`/`SEED` and `SCHEDULE`); each run continues from its latest checkpoint and finished runs exit immediately.
+- **Run names:** `_nobn` = batch norm off (`--no-batch-norm`); `_p1ep20` = a color phase that is not the default 16 epochs. Runs without these keep their old names.
+- **Plots:** the main Colored-MNIST figures use only the reference setting (lr 0.05, wd 5e-4, batch 128). Other runs appear in `baseline.png`, `flatness.csv` and `sweep_table.csv`. Means never mix run lengths: runs are cut to the steps and seeds they all have, and shape runs under 20 epochs are left out. `--max-phase2-epochs 20` writes `plasticity_table_20ep.csv`, the first-round table, also after the extension.
 - **Plots by hand:** `python -m plasticity.plot --root . --experiment cifar_fresh` (or `cmnist`).
 
 ## Folder layout

@@ -105,3 +105,18 @@ def test_manifest_appends_rows(tmp_path):
     assert list(df.columns) == ["path", "run_id", "experiment", "phase", "step", "phase_step",
                                 "epoch", "full_state", "commit", "saved_at"]
     assert list(df["step"]) == [8, 16]
+
+
+def test_load_checkpoint_rebuilds_batch_norm_setting(tmp_path):
+    for bn in (True, False):
+        cfg = RunConfig("cifar_fresh", batch_norm=bn)
+        p = tmp_path / f"{bn}.pt"
+        save_checkpoint(p, resnet18_cifar(batch_norm=bn), cfg, step=0, phase="train",
+                        phase_step=0, epoch=0.0, data_recipe={})
+        m, _ = load_checkpoint(p)
+        assert any(isinstance(x, torch.nn.BatchNorm2d) for x in m.modules()) is bn
+    old = torch.load(tmp_path / "True.pt", weights_only=False)   # saved before the setting
+    del old["config"]["batch_norm"]
+    torch.save(old, tmp_path / "old.pt")
+    m, _ = load_checkpoint(tmp_path / "old.pt")
+    assert any(isinstance(x, torch.nn.BatchNorm2d) for x in m.modules())

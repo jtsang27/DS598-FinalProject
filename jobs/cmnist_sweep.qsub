@@ -1,0 +1,56 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_sweep
+# Settings table (configs/sweep_rows.csv): two rows per array task, one row per GPU.
+# Each row = color phase, then shape phase from N = 0 and from N = 16.
+# Submit through jobs/submit_sweep.sh, which sets ROWS, SEED and the array size.
+# Resubmit the same command to resume; finished runs exit immediately.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 022
+export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
+nvidia-smi -L
+# Use the GPUs the scheduler assigned (CUDA_VISIBLE_DEVICES, e.g. "2,3"); default 0,1.
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+SCHEDULE=${SCHEDULE:-dense}
+SEED=${SEED:-0}
+read -r -a ALL <<< "${ROWS:?set ROWS, e.g. through jobs/submit_sweep.sh}"
+START=$(( (${SGE_TASK_ID:?submit as an array job} - 1) * 2 ))
+ITEMS=("${ALL[@]:$START:2}")
+if [ "${#ITEMS[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#ITEMS[@]} GPUs but only ${#GPUS[@]} assigned (${GPUS[*]})" >&2
+  exit 2
+fi
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+run_row() {  # row id, GPU
+  local lr wd bs bn n args
+  IFS=, read -r _ _ lr wd bs bn <<< "$(grep "^$1," configs/sweep_rows.csv)"
+  if [ -z "$lr" ]; then echo "no row $1 in configs/sweep_rows.csv" >&2; return 2; fi
+  args=(--lr "$lr" --weight-decay "$wd" --batch-size "$bs" --seed "$SEED"
+        --save-schedule "$SCHEDULE" --num-workers 3)
+  if [ "$bn" = off ]; then args+=(--no-batch-norm); fi
+  CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase1.json "${args[@]}" || return
+  for n in 0 16; do
+    CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase2.json "${args[@]}" \
+        --branch-n "$n" || return
+  done
+}
+pids=()
+for i in "${!ITEMS[@]}"; do
+  run_row "${ITEMS[$i]}" "${GPUS[$i]}" &
+  pids+=($!)
+done
+wait_all
+# Plots read every log, so this may draw partial data while other jobs are still running.
+python -m plasticity.plot --root . --experiment cmnist || true

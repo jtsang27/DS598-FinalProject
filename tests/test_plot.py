@@ -324,3 +324,278 @@ def test_plasticity_ratio_not_limited_by_check_spacing():
     expected = 64 * 2 ** frac
     assert t.loc[0, "steps_to_target"] == pytest.approx(expected)
     assert t.loc[4, "ratio"] == pytest.approx(128 / expected)
+
+
+# ----------------------------------------- baselines, flat rules, settings table
+from plasticity import plot as P  # noqa: E402
+
+REF = P.REFERENCE
+
+
+def _run(rid, phase, losses, accs, spe=100, off=0):
+    """Half-epoch checks; losses/accs are functions of the epoch."""
+    rows = []
+    for k in range(0, 41):
+        s = k * spe // 2
+        rows.append({**_row(rid, "cmnist_" + phase, phase, s + off, s, "color_random",
+                            accs(k / 2)), "epoch": (s + off) / spe,
+                     "train_loss_avg": losses(k / 2) if k else np.nan})
+    return pd.DataFrame(rows, columns=COLUMNS)
+
+
+def test_flat_rules():
+    flat = _run(f"{REF}_seed0_color1.00_N0ep", "phase2", lambda e: 0.02, lambda e: 0.99)
+    r = P.flatness(flat)
+    assert r["rule"] == "B" and r["flat"]
+    drop = _run(f"{REF}_seed0_color1.00_N0ep", "phase2", lambda e: 1 / (e + 1), lambda e: 0.99)
+    assert not P.flatness(drop)["flat"]
+    acc = _run(f"{REF}_seed0_color1.00_N0ep", "phase2", lambda e: 0.02, lambda e: 0.5 + e / 50)
+    assert not P.flatness(acc)["flat"]
+    nan = _run(f"{REF}_seed0_color1.00_N0ep", "phase2", lambda e: np.nan, lambda e: 0.1)
+    assert not P.flatness(nan)["flat"]
+    assert not P.flatness(flat, epochs=8)["flat"]          # too short to compare
+    color = _run(f"{REF}_seed0_color1.00", "phase1", lambda e: 0.001, lambda e: 0.1)
+    r = P.flatness(color)
+    assert r["rule"] == "A" and r["flat"]
+    spike = _run(f"{REF}_seed0_color1.00", "phase1", lambda e: 0.1 if e == 17 else 0.001,
+                 lambda e: 0.1)
+    assert not P.flatness(spike)["flat"]
+    mixed = _run(f"{REF}_seed0_color0.75_p1ep20", "phase1", lambda e: 0.05, lambda e: 0.9)
+    r = P.flatness(mixed)
+    assert r["rule"] == "B" and r["flat"]
+
+
+def test_flat_rejects_a_big_jump():
+    rid = f"{REF}_seed0_color1.00_N0ep"
+    run = _run(rid, "phase2", lambda e: 0.02, lambda e: 0.99)
+    assert P.flatness(run)["flat"]
+    for col in ("train_loss_avg", "loss"):
+        for factor, flat in ((1.4, True), (2.5, False)):
+            r = run.copy()
+            i = r.index[r["phase_step"] == 1800]
+            r.loc[i, col] = r.loc[i, col] * factor
+            if col == "train_loss_avg":                 # keep the mean change within 15%
+                j = r.index[r["phase_step"] == 1000 + 50 * 3]
+                r.loc[j, col] = r.loc[j, col] * factor
+            assert P.flatness(r)["flat"] is flat, (col, factor)
+    early = run.copy()                                  # a jump before the window is allowed
+    early.loc[early["phase_step"] == 700, "loss"] *= 5
+    assert P.flatness(early)["flat"]
+
+
+def _shape_run(rid, hit):
+    return _run(rid, "phase2", lambda e: 0.02, lambda e: 0.99 if e >= hit else 0.1)
+
+
+def test_sweep_table_blank_rows_and_ratio():
+    base = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"
+    only16 = "resnet18_a1.0_lr0.1_wd0.0_bs64_seed0_color1.00_N16ep"
+    bad = "resnet18_a1.0_lr0.1_wd0.0001_bs64_seed0_color1.00_nobn"
+    df = pd.concat([_shape_run(base + "_N0ep", 2), _shape_run(base + "_N16ep", 4),
+                    _shape_run(only16, 4),
+                    _run(bad + "_N0ep", "phase2", lambda e: np.nan, lambda e: 0.1),
+                    _run(bad + "_N16ep", "phase2", lambda e: np.nan, lambda e: 0.1)])
+    t = P.sweep_table(df, P.load_sweep_rows()).set_index("row")
+    assert len(t) == 22
+    assert t.loc["07", "ratio"] > 1.5 and t.loc["07", "n0_flat"] and not t.loc["07", "unstable"]
+    assert pd.isna(t.loc["13", "ratio"]) and pd.isna(t.loc["01", "unstable"])
+    assert t.loc["21", "unstable"] and pd.isna(t.loc["21", "ratio"])
+
+
+def test_sweep_rows_give_training_run_ids():
+    from plasticity.config import RunConfig, run_id
+    rows = P.load_sweep_rows()
+    assert rows["row"].tolist() == ["Ref"] + [f"{i:02d}" for i in range(1, 22)]
+    for r in rows.itertuples():
+        cfg = RunConfig("cmnist_phase1", lr=r.lr, weight_decay=r.weight_decay,
+                        batch_size=r.batch_size, batch_norm=r.batch_norm == "on")
+        rid = run_id(cfg)
+        df = pd.concat([_shape_run(rid + "_N0ep", 2), _shape_run(rid + "_N16ep", 4)])
+        assert P.sweep_table(df, rows).set_index("row").loc[r.row, "seeds"] == 1
+
+
+def test_main_figures_use_only_the_reference_setting(tmp_path):
+    ref = REF + "_seed0_color1.00"
+    other = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"
+    df = P._annotate(pd.concat([_shape_run(r + f"_N{n}ep", 2) for r in (ref, other)
+                                for n in (0, 8)]))
+    assert set(P.main_setting(df)["setting"]) == {P.REFERENCE_SETTING}
+    one = P._annotate(_shape_run(other + "_N0ep", 2))
+    assert len(P.main_setting(one)) == len(one)              # smoke runs: their only setting
+    _write_logs(tmp_path, "cmnist", pd.concat([df[COLUMNS]]))
+    main(["--root", str(tmp_path), "--experiment", "cmnist"])
+    figs = tmp_path / "figures" / "cmnist"
+    for f in ("flatness.csv", "sweep_table.csv", "baseline.png", "switch_simple_N8.png"):
+        assert (figs / f).exists()
+    assert set(pd.read_csv(figs / "plasticity_table.csv")["setting"]) == {P.REFERENCE_SETTING}
+
+
+def test_main_without_control_does_not_crash(tmp_path):
+    _write_logs(tmp_path, "cmnist", _shape_run(REF + "_seed0_color1.00_N16ep", 2))
+    main(["--root", str(tmp_path), "--experiment", "cmnist"])
+
+
+def test_baseline_figure_lines_and_startup():
+    df = pd.concat([_run(f"{REF}_seed0_color1.00", "phase1", lambda e: 0.1, lambda e: 0.1),
+                    _run(f"{REF}_seed0_color0.75_p1ep20", "phase1", lambda e: 0.1, lambda e: 0.9),
+                    _shape_run(f"{REF}_seed0_color1.00_N0ep", 2),
+                    _shape_run(f"{REF}_seed0_color1.00_N8ep", 2)])
+    fig = P._draw_baseline(df)
+    labels = [l.get_label()[:2] for l in fig.axes[0].lines]
+    assert labels == ["B1", "B2", "B5"]
+    assert min(fig.axes[0].lines[0].get_xdata()) >= P.STARTUP_STEPS
+    assert min(fig.axes[1].lines[0].get_xdata()) < P.STARTUP_STEPS
+    P.plt.close(fig)
+
+
+def test_diverged_run_is_plottable(tmp_path):
+    rid = REF + "_seed0_color1.00"
+    df = pd.concat([_run(rid, "phase1", lambda e: np.nan, lambda e: 0.1),
+                    _run(rid + "_N0ep", "phase2", lambda e: np.inf, lambda e: 0.1),
+                    _run(rid + "_N8ep", "phase2", lambda e: np.nan, lambda e: 0.1)])
+    df["loss"] = np.nan
+    _write_logs(tmp_path, "cmnist", df)
+    main(["--root", str(tmp_path), "--experiment", "cmnist"])
+    assert (tmp_path / "figures" / "cmnist" / "branch_N8.png").exists()
+
+
+def _extended(run, to=40, spe=100, acc=0.5, loss=9.0):
+    """Continue a run past 20 epochs with values that would show up if lengths were mixed."""
+    last = run.iloc[-1]
+    off = last["global_step"] - last["phase_step"]
+    more = []
+    for s in range(int(last["phase_step"]) + spe // 2, to * spe + 1, spe // 2):
+        more.append({**last, "phase_step": s, "global_step": s + off, "epoch": (s + off) / spe,
+                     "acc": acc, "train_loss_avg": loss})
+    return pd.concat([run, pd.DataFrame(more)[COLUMNS]], ignore_index=True)
+
+
+def _full(seeds=(0, 1), ns=(0, 8, 16)):
+    return {(s, n): _shape_run(f"{REF}_seed{s}_color1.00_N{n}ep", 2 + n / 4 + s)
+            for s in seeds for n in ns}
+
+
+def test_plasticity_table_never_mixes_lengths():
+    runs = _full()
+    want = plasticity_table(pd.concat(runs.values()))
+    for key in runs:                                    # one run extended
+        mixed = dict(runs, **{})
+        mixed[key] = _extended(runs[key])
+        pd.testing.assert_frame_equal(plasticity_table(pd.concat(mixed.values())), want)
+    df = P._annotate(pd.concat([_extended(r) for r in runs.values()]))   # all extended
+    assert plasticity_table(df)["target_acc"].iloc[0] == pytest.approx(0.45)
+    pd.testing.assert_frame_equal(plasticity_table(P.comparable(df, 20)), want)
+
+
+def test_unfinished_seed_is_left_out():
+    runs = _full()
+    want = plasticity_table(pd.concat(runs.values()))
+    young = _shape_run(f"{REF}_seed2_color1.00_N0ep", 2)
+    df = P._annotate(pd.concat([*runs.values(), young[young["phase_step"] <= 300]]))
+    got = P.comparable(df)
+    assert not got["run_id"].str.contains("seed2").any()
+    pd.testing.assert_frame_equal(plasticity_table(got), want)
+    lone = P._annotate(pd.concat([*runs.values(), young]))     # finished, but only one branch
+    pd.testing.assert_frame_equal(plasticity_table(P.comparable(lone)), want)
+
+
+def test_cli_20_epoch_table_survives_extension(tmp_path):
+    runs = _full()
+    _write_logs(tmp_path / "a", "cmnist", pd.concat(runs.values()))
+    _write_logs(tmp_path / "b", "cmnist", pd.concat([_extended(r) for r in runs.values()]))
+    for sub in "ab":
+        main(["--root", str(tmp_path / sub), "--experiment", "cmnist",
+              "--max-phase2-epochs", "20"])
+    a, b = ((tmp_path / s / "figures" / "cmnist" / "plasticity_table_20ep.csv").read_text()
+            for s in "ab")
+    assert a == b
+
+
+def test_baseline_uses_first_20_epochs_of_control():
+    runs = _full(ns=(0,))
+    df = pd.concat([_extended(runs[0, 0]), runs[1, 0]])
+    b5 = P.baseline_runs(df)["B5"]
+    assert b5["phase_step"].max() == 2000 and b5["run_id"].nunique() == 2
+
+
+def test_flatness_states_the_epoch():
+    run = _extended(_shape_run(f"{REF}_seed0_color1.00_N0ep", 2), acc=0.99, loss=0.02)
+    t = P.flatness_table(run)
+    assert t["judged_at_epoch"].tolist() == [20, 40] and t["flat"].tolist() == [True, True]
+
+
+def test_sweep_pair_of_mixed_length_uses_the_shared_one():
+    a, b = _full(seeds=(0,), ns=(0, 16)).values()
+    rows = P.load_sweep_rows()
+    want = P.sweep_table(pd.concat([a, b]), rows).set_index("row").loc["Ref"]
+    got = P.sweep_table(pd.concat([_extended(a), b]), rows).set_index("row").loc["Ref"]
+    assert got["epochs"] == 20 and got["ratio"] == want["ratio"]
+    both = pd.concat([_extended(a), _extended(b)])
+    assert P.sweep_table(both, rows).set_index("row").loc["Ref", "epochs"] == 40
+    assert P.sweep_table(both, rows, 20).set_index("row").loc["Ref", "ratio"] == want["ratio"]
+    short = a[a["phase_step"] <= 300]
+    assert pd.isna(P.sweep_table(pd.concat([short, b]), rows).set_index("row").loc["Ref", "ratio"])
+
+
+def test_flat_weights_short_intervals_by_steps():
+    rid = f"{REF}_seed0_color1.00_N0ep"
+    run = _run(rid, "phase2", lambda e: 0.02, lambda e: 0.99)
+    # An extra check splits the half epoch ending at step 1750: 46 steps, then 4 noisy ones.
+    i = run.index[run["phase_step"] == 1750][0]
+    extra = run.loc[i].copy()
+    extra["phase_step"] = extra["global_step"] = 1746
+    run.loc[i, "train_loss_avg"] = 0.2                           # 4 steps at 10x
+    split = pd.concat([run, extra.to_frame().T]).astype(run.dtypes)
+    r = P.flatness(split)
+    assert r["train_jump"] == pytest.approx((46 * 0.02 + 4 * 0.2) / 50 / 0.02)
+    assert r["flat"]
+
+
+def test_common_length_picks_complete_seeds_before_cutting():
+    runs = _full()
+    want = plasticity_table(pd.concat(runs.values()))
+    short = _shape_run(f"{REF}_seed2_color1.00_N0ep", 2)
+    short = short[short["phase_step"] <= 300]            # incomplete seed must not cut the rest
+    assert plasticity_table(pd.concat([*runs.values(), short])).equals(want)
+
+
+def test_common_length_is_never_empty():
+    runs = _full()
+    del runs[0, 16], runs[1, 8]                          # no seed has every branch
+    got = P._common_length(P._annotate(pd.concat(runs.values())))
+    assert len(got) and (got["branch_n"] == 0).any()
+    per_branch = got.groupby("branch_n")["run_id"].apply(
+        lambda s: tuple(sorted(s.str.extract(r"_seed(\d+)")[0].unique())))
+    assert per_branch.nunique() == 1                     # same seeds in every mean
+
+
+def test_sweep_20_epochs_ignores_later_divergence():
+    a, b = _full(seeds=(0,), ns=(0, 16)).values()
+    late = [_extended(a, acc=0.1, loss=np.nan), _extended(b)]
+    rows = P.load_sweep_rows()
+    t20 = P.sweep_table(pd.concat(late), rows, 20).set_index("row").loc["Ref"]
+    assert t20["unstable"] == False and t20["ratio"] > 1  # noqa: E712
+    assert P.sweep_table(pd.concat(late), rows).set_index("row").loc["Ref", "unstable"]
+
+
+def test_unfinished_color_phase_is_not_judged():
+    color = _run(f"{REF}_seed0_color1.00", "phase1", lambda e: 0.001, lambda e: 0.1)
+    part = color[color["phase_step"] <= 800]
+    assert P.flatness(color)["flat"] is True and P.flatness(part)["flat"] is None
+    long = color.assign(run_id=f"{REF}_seed0_color1.00_p1ep64")
+    assert P.flatness(long)["flat"] is None
+    t = P.sweep_table(part, P.load_sweep_rows()).set_index("row")
+    assert pd.isna(t.loc["Ref", "color_settled"])
+
+
+def test_submit_sweep_rejects_duplicate_rows():
+    import os
+    import subprocess
+    from pathlib import Path
+    repo = Path(__file__).resolve().parents[1]
+    def go(*a):
+        return subprocess.run(["bash", "jobs/submit_sweep.sh", *a], cwd=repo, text=True,
+                              capture_output=True, env={**os.environ, "DRY": "1"})
+    bad = go("rows", "01 13 01")
+    assert bad.returncode != 0 and "01" in bad.stderr and "qsub" not in bad.stdout
+    assert go("rows", "01 13").returncode == 0

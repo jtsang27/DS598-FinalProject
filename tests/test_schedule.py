@@ -65,3 +65,10 @@ def test_phase2_check_steps_every_16_for_two_epochs():
     assert {16 * k for k in range(1, 2 * spe // 16 + 1)} <= s
     assert set(check_steps(spe, total)) <= s
     assert 16 * (2 * spe // 16 + 1) not in s
+
+
+def test_long_color_branch_points_saved_when_sparse():
+    from plasticity.schedule import full_state_steps, save_steps
+    saved = save_steps("cmnist_phase1", "sparse", 468, 64 * 468, [0, 16, 32, 64])
+    assert {n * 468 for n in (0, 16, 32, 64)} <= set(saved)
+    assert 64 * 468 in full_state_steps("cmnist_phase1", 468, 64 * 468, [0, 16, 32, 64])

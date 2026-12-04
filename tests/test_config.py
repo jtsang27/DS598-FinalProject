@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from plasticity.config import RunConfig, load_config, run_dirs, run_id
+from plasticity.config import RunConfig, load_config, phase1_run_id, run_dirs, run_id
 
 
 def test_load_config_applies_overrides(tmp_path):
@@ -62,3 +62,14 @@ def test_run_id_independent_of_numeric_type():
 
 def test_full_state_interval_fits_two_hour_jobs():
     assert RunConfig("cifar_fresh").full_state_every_s == 1800
+
+
+def test_run_id_suffixes_only_for_non_defaults():
+    base = run_id(RunConfig("cmnist_phase1"))
+    assert base == "resnet18_a1.0_lr0.05_wd0.0005_bs128_seed0_color1.00"
+    assert run_id(RunConfig("cmnist_phase1", batch_norm=False)) == base + "_nobn"
+    assert run_id(RunConfig("cmnist_phase1", phase1_epochs=64)) == base + "_p1ep64"
+    p2 = RunConfig("cmnist_phase2", phase1_epochs=64, batch_norm=False, branch_n=16)
+    assert run_id(p2) == base + "_nobn_p1ep64_N16ep"
+    assert phase1_run_id(p2) == base + "_nobn_p1ep64"
+    assert "_p1ep" not in run_id(RunConfig("cifar_fresh", phase1_epochs=64))

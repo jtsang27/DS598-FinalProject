@@ -31,3 +31,9 @@ def test_stem_uses_kaiming_fan_out_init():
     assert abs(w.mean().item()) < 0.2 * expected
     torch.manual_seed(0)
     assert torch.allclose(resnet18_cifar(alpha=0.5).conv1.weight, 0.5 * w)
+
+
+def test_no_batch_norm():
+    m = resnet18_cifar(batch_norm=False)
+    assert not any(isinstance(x, torch.nn.BatchNorm2d) for x in m.modules())
+    assert m(torch.rand(2, 3, 32, 32)).shape == (2, 10)

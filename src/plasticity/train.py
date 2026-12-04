@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
+import fcntl
 import json
 import os
 import random
 import time
 import typing
+import warnings
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
@@ -132,13 +135,54 @@ class _TextLog:
             f.write(f"[{stamp}] {line}\n")
 
 
+class RunLockedError(RuntimeError):
+    """Another process is training the same run."""
+
+
+@contextlib.contextmanager
+def _run_lock(log_dir: Path, rid: str):
+    """Hold an exclusive lock on ``log_dir/run.lock``.
+
+    It is a POSIX (fcntl) lock, which works between nodes on a shared filesystem and is released
+    by the system when the process ends, however it ends, so a killed job can be resubmitted.
+    The file itself stays. Without lock support the run goes ahead with a warning."""
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with open(log_dir / "run.lock", "a") as f:
+        try:
+            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            if e.errno in (errno.EACCES, errno.EAGAIN):
+                raise RunLockedError(f"run {rid} is already being trained by another process "
+                                     f"(lock {log_dir / 'run.lock'}); not starting") from None
+            warnings.warn(f"could not lock {log_dir / 'run.lock'} ({e}); continuing without "
+                          "a lock, so never start this run twice", RuntimeWarning)
+        yield
+
+
+def _keep_longer_phase2(cfg: RunConfig, log_dir: Path) -> RunConfig:
+    """Use the saved Phase-2 length when it is larger, so a resubmission never shortens a run."""
+    if cfg.experiment != "cmnist_phase2":
+        return cfg
+    try:
+        saved = int(json.loads((log_dir / "run_config.json").read_text())["phase2_epochs"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return cfg
+    return replace(cfg, phase2_epochs=max(cfg.phase2_epochs, saved))
+
+
 # -------------------------------------------------------------------- training
 def train(cfg: RunConfig, raw: dict | None = None, device: str | None = None) -> Path:
-    """Train (or resume) one run; returns its log directory."""
+    """Train (or resume) one run; returns its log directory. One process per run."""
     os.umask(0o022)
+    log_dir = run_dirs(cfg)["logs"]  # raises for phase 2 without branch_n
+    with _run_lock(log_dir, run_id(cfg)):
+        return _train(_keep_longer_phase2(cfg, log_dir), raw, device)
+
+
+def _train(cfg: RunConfig, raw: dict | None, device: str | None) -> Path:
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = bool(cfg.amp) and torch.device(device).type == "cuda"
-    dirs = run_dirs(cfg)  # raises for phase 2 without branch_n
+    dirs = run_dirs(cfg)
     rid = run_id(cfg)
     if raw is None:
         raw = load_raw(cfg)
@@ -147,8 +191,7 @@ def train(cfg: RunConfig, raw: dict | None = None, device: str | None = None) ->
                "y_train": raw["y_train"][: cfg.train_subset]}
     plan = _plan(cfg, len(raw["x_train"]))
 
-    for d in (dirs["ckpt"], dirs["logs"]):
-        _write_json(asdict(cfg), d / "run_config.json")
+    dirs["logs"].mkdir(parents=True, exist_ok=True)
     log = _TextLog(dirs["logs"] / "train.log")
     gpu = torch.cuda.get_device_name(0) if torch.device(device).type == "cuda" else "none"
     log(f"device {device} (GPU: {gpu}), amp {use_amp}")
@@ -160,7 +203,7 @@ def train(cfg: RunConfig, raw: dict | None = None, device: str | None = None) ->
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
-    model = resnet18_cifar(alpha=cfg.alpha)
+    model = resnet18_cifar(alpha=cfg.alpha, batch_norm=cfg.batch_norm)
     init_state = None
     if plan.phase == "phase2":
         branch = _phase1_file(cfg, plan.offset)
@@ -194,6 +237,10 @@ def train(cfg: RunConfig, raw: dict | None = None, device: str | None = None) ->
             log(f"run already finished at phase_step {start} (total {plan.total}); nothing to do")
             return dirs["logs"]
 
+    # Written only when there is something to train, so asking for fewer epochs than a finished
+    # run already has (20 after an extension to 40) does not rewrite its config.
+    for d in (dirs["ckpt"], dirs["logs"]):
+        _write_json(asdict(cfg), d / "run_config.json")
     test_sets = build_test_sets(cfg, raw)
     recipe = _data_recipe(cfg, plan, list(test_sets))
     checks = set(phase2_check_steps(plan.spe, plan.total) if plan.phase == "phase2"
@@ -323,7 +370,10 @@ def main(argv: list[str] | None = None) -> Path:
     args = vars(_parser().parse_args(argv))
     config = args.pop("config")
     cfg = load_config(config, {k: v for k, v in args.items() if v is not None})
-    return train(cfg)
+    try:
+        return train(cfg)
+    except RunLockedError as e:
+        raise SystemExit(f"error: {e}") from None
 
 
 if __name__ == "__main__":

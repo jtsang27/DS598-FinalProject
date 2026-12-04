@@ -18,6 +18,7 @@ checkpoints/*
 # Batch-job output and bulky logs
 logs/sge/
 *.log
+run.lock
 
 # Any stray model or array files elsewhere
 *.pt

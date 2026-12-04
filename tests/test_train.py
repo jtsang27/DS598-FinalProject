@@ -239,3 +239,122 @@ def test_data_recipe_names_test_set_files(cifar_run):
     assert set(files) == {"real", "gaussian", "independent"}
     assert files["gaussian"] == "data/testsets/gaussian_cifar_n10_t200.pt"
     assert all((Path(cfg.root) / f).exists() for f in files.values())
+
+
+def _small(experiment, tmp_path, **kw):
+    return tiny(experiment, tmp_path, train_subset=32, phase1_epochs=1, durations=[0, 1],
+                **kw)
+
+
+def test_extending_phase2_matches_one_long_run(tmp_path, fake_raw):
+    raw = fake_raw("mnist")
+    for sub in ("ext", "full"):
+        train(_small("cmnist_phase1", tmp_path / sub), raw=raw, device="cpu")
+    for e in (1, 2):
+        logs = train(_small("cmnist_phase2", tmp_path / "ext", branch_n=1, phase2_epochs=e),
+                     raw=raw, device="cpu")
+    full = train(_small("cmnist_phase2", tmp_path / "full", branch_n=1, phase2_epochs=2),
+                 raw=raw, device="cpu")
+    a, b = pd.read_csv(logs / "metrics.csv"), pd.read_csv(full / "metrics.csv")
+    assert not a.duplicated(["phase_step", "test_set"]).any()
+    assert a.phase_step.max() == b.phase_step.max() == 4
+    a, b = (x[x.phase_step == 4].set_index("test_set") for x in (a, b))
+    assert a.loc[b.index, "loss"].to_numpy() == pytest.approx(b["loss"].to_numpy(), rel=1e-4)
+    ck = [torch.load(run_dirs(_small("cmnist_phase2", tmp_path / s, branch_n=1))["ckpt"]
+                     / "step_000000006.pt", weights_only=False) for s in ("ext", "full")]
+    for k, v in ck[0]["model_state"].items():
+        assert torch.allclose(v.float(), ck[1]["model_state"][k].float(), atol=1e-5), k
+    assert torch.equal(ck[0]["extra_state"]["color_gen"], ck[1]["extra_state"]["color_gen"])
+    mom = [c["optimizer_state"]["state"][0]["momentum_buffer"] for c in ck]
+    assert torch.allclose(mom[0], mom[1], atol=1e-5)
+    # Already long enough: exits cleanly, adds nothing, keeps its config (also when asked for less)
+    before = (logs / "metrics.csv").read_text(), (logs / "run_config.json").read_text()
+    for e in (2, 1):
+        train(_small("cmnist_phase2", tmp_path / "ext", branch_n=1, phase2_epochs=e),
+              raw=raw, device="cpu")
+        assert before == ((logs / "metrics.csv").read_text(),
+                          (logs / "run_config.json").read_text())
+
+
+def test_phase1_epochs_do_not_collide(tmp_path, fake_raw):
+    raw = fake_raw("mnist")
+    short = _small("cmnist_phase1", tmp_path)
+    longer = replace(short, phase1_epochs=2, durations=[0, 2])
+    a, b = train(short, raw=raw, device="cpu"), train(longer, raw=raw, device="cpu")
+    assert a != b
+    assert pd.read_csv(a / "metrics.csv").global_step.max() == 2
+    p2 = replace(longer, experiment="cmnist_phase2", branch_n=2)
+    cfg_path = train_mod._phase1_file(p2, 4)
+    assert cfg_path.exists() and "_p1ep2" in str(cfg_path)
+
+
+def test_diverged_no_batch_norm_run_still_logs(tmp_path, fake_raw):
+    cfg = _small("cmnist_phase1", tmp_path, batch_norm=False, lr=1e12)
+    logs = train(cfg, raw=fake_raw("mnist"), device="cpu")
+    df = pd.read_csv(logs / "metrics.csv")
+    assert df.global_step.max() == 2 and not df[df.global_step == 2].loss.apply(
+        lambda v: v == v and abs(v) != float("inf") and v < 10).any()
+    assert "_nobn" in df.run_id.iloc[0]
+
+
+_HOLD = """
+import fcntl, sys, time
+f = open(sys.argv[1], "a")
+fcntl.lockf(f, fcntl.LOCK_EX)
+print("held", flush=True)
+time.sleep(60)
+"""
+
+
+def test_second_process_on_one_run_is_refused(tmp_path, fake_raw):
+    import subprocess
+    import sys
+    cfg = _small("cmnist_phase1", tmp_path)
+    logs = run_dirs(cfg)["logs"]
+    logs.mkdir(parents=True)
+    holder = subprocess.Popen([sys.executable, "-c", _HOLD, str(logs / "run.lock")],
+                              stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        with pytest.raises(train_mod.RunLockedError, match=logs.name):
+            train(cfg, raw=fake_raw("mnist"), device="cpu")
+        assert sorted(p.name for p in logs.iterdir()) == ["run.lock"]       # nothing written
+        assert not run_dirs(cfg)["ckpt"].exists()
+    finally:
+        holder.kill()                                   # a killed job releases its lock
+        holder.wait()
+        holder.stdout.close()
+    train(cfg, raw=fake_raw("mnist"), device="cpu")
+    train(cfg, raw=fake_raw("mnist"), device="cpu")     # released again after a normal end
+
+
+def test_locked_run_exits_nonzero_from_cli(monkeypatch):
+    def locked(cfg):
+        raise train_mod.RunLockedError("run x is already being trained")
+    monkeypatch.setattr(train_mod, "train", locked)
+    with pytest.raises(SystemExit) as e:
+        main(["--config", str(REPO / "configs" / "cmnist_phase1.json")])
+    assert "run x" in str(e.value.code)
+
+
+def test_lock_unsupported_only_warns(tmp_path, monkeypatch):
+    import errno
+    def no_locks(*a):
+        raise OSError(errno.ENOLCK, "no locks")
+    monkeypatch.setattr(train_mod.fcntl, "lockf", no_locks)
+    with pytest.warns(RuntimeWarning, match="lock"):
+        with train_mod._run_lock(tmp_path, "rid"):
+            pass
+
+
+def test_resubmission_does_not_shorten_phase2(tmp_path, fake_raw):
+    raw = fake_raw("mnist")
+    train(_small("cmnist_phase1", tmp_path), raw=raw, device="cpu")
+    cfg = _small("cmnist_phase2", tmp_path, branch_n=1, phase2_epochs=1)
+    logs = train(cfg, raw=raw, device="cpu")
+    # As if an extension to 2 epochs had started and been killed before its first full save.
+    saved = json.loads((logs / "run_config.json").read_text())
+    (logs / "run_config.json").write_text(json.dumps({**saved, "phase2_epochs": 2}))
+    train(cfg, raw=raw, device="cpu")
+    assert pd.read_csv(logs / "metrics.csv").phase_step.max() == 4
+    assert json.loads((logs / "run_config.json").read_text())["phase2_epochs"] == 2

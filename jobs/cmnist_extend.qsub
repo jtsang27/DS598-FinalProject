@@ -1,0 +1,60 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_ext
+#$ -t 1-2
+# Continue finished shape-phase runs from 20 to 40 epochs (the logs of epochs 0-20 stay as they
+# are). Task i takes the i-th seed of SEEDS; three N per GPU, one after another.
+# Submit: qsub jobs/cmnist_extend.qsub                        all 12 reference runs (seeds 0 1)
+#         qsub -t 1 -v ROW=07,SEEDS=0 jobs/cmnist_extend.qsub  N = 0 and 16 of one settings row
+# Resubmit the same command to resume; runs already at 40 epochs exit immediately.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 022
+export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
+nvidia-smi -L
+# Use the GPUs the scheduler assigned (CUDA_VISIBLE_DEVICES, e.g. "2,3"); default 0,1.
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+SCHEDULE=${SCHEDULE:-dense}
+EPOCHS=${EPOCHS:-40}
+read -r -a SEED_ARR <<< "${SEEDS:-0 1}"
+SEED=${SEED_ARR[$((SGE_TASK_ID - 1))]}
+ROW=${ROW:-}
+if [ -n "$ROW" ]; then LISTS=("0" "16"); else LISTS=("0 2 8" "1 4 16"); fi
+if [ "${#LISTS[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#LISTS[@]} GPUs but only ${#GPUS[@]} assigned (${GPUS[*]})" >&2
+  exit 2
+fi
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+args=(--seed "$SEED" --phase2-epochs "$EPOCHS" --save-schedule "$SCHEDULE" --num-workers 3)
+if [ -n "$ROW" ]; then
+  IFS=, read -r _ _ lr wd bs bn <<< "$(grep "^$ROW," configs/sweep_rows.csv)"
+  if [ -z "$lr" ]; then echo "no row $ROW in configs/sweep_rows.csv" >&2; exit 2; fi
+  args+=(--lr "$lr" --weight-decay "$wd" --batch-size "$bs")
+  if [ "$bn" = off ]; then args+=(--no-batch-norm); fi
+fi
+extend() {  # list of N, GPU
+  local n
+  for n in $1; do
+    CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase2.json "${args[@]}" \
+        --branch-n "$n" || return
+  done
+}
+pids=()
+for i in "${!LISTS[@]}"; do
+  extend "${LISTS[$i]}" "${GPUS[$i]}" &
+  pids+=($!)
+done
+wait_all
+# Plots read every log, so this may draw partial data while other jobs are still running.
+python -m plasticity.plot --root . --experiment cmnist || true
