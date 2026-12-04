@@ -17,7 +17,7 @@
 | Milestone | Question it answers | Owner | Status |
 |---|---|---|---|
 | **1. Baseline** (Step 1) | What does the model learn from each kind of data? | Jonathan (Maxine helps) | **Done** (5 of 5, 2 seeds) |
-| **2. Plasticity** (Steps 2–5) | How much does color training slow shape learning? | Thura | First round done |
+| **2. Plasticity** (Steps 2–5) | How much does color training slow shape learning? | Thura | Seeds 0–1 done (40 epochs); seeds 2–4 to run |
 | **3. Settings** (Step 6) | Which settings change the slowdown? | Maxine (Thura reviews, Jonathan helps) | Not started |
 | **Optional** | Pause and change a setting; color-only data | Not assigned | Not started |
 | **Poster** | Left: dataset. Middle: problem and hyperparameters. Right: results | Thura | Not started |
@@ -70,12 +70,12 @@ Train five **fresh** models. Change only the color mix.
 | Run | Color phase | Shape phase | Seeds | Status |
 |---|---|---|---|---|
 | N = 0, 1, 2, 4, 8, 16 | Done | 20 epochs | 0, 1 | **Done** |
-| The same 12 runs | Not repeated | Continue from 20 to **40** epochs | 0, 1 | To run |
+| The same 12 runs | Not repeated | Continued from 20 to **40** epochs | 0, 1 | **Done** (job 9090200) |
 | N = 0, 1, 2, 4, 8, 16 | N epochs | **40 epochs** | 2, 3, 4 | To run |
 
-- **Why 40:** every run gets the same time, and we can see whether big jumps come back. One run (N = 2, seed 1) had a jump at its last check, epoch 20.
+- **Why 40:** every run gets the same time, and we can see whether big jumps come back. One run (N = 2, seed 1) had a jump at its last check, epoch 20; at 40 it passes, but three other runs do not (section 6).
 - **Why all runs, not just that one:** runs of different lengths cannot be compared fairly, and the target comes from the final accuracy of the N = 0 runs.
-- The ratios may change slightly, because the target will use accuracy at epoch 40. Keep the 20-epoch table as a copy.
+- **The ratios barely changed:** N = 16 is 3.79 at 40 epochs (3.81 at 20). The target now uses accuracy at epoch 40. The 20-epoch table is kept as `plasticity_table_20ep.csv`.
 
 ---
 
@@ -85,7 +85,7 @@ Runs 01–18 are the team's own table ("Test run" tab). Runs 19–21 are propose
 
 | Run | LR | Weight decay | Batch size | Batch norm | Ratio at N = 16 | Loss flat? | Status |
 |---|---|---|---|---|---|---|---|
-| Ref | 0.05 | 5e-4 | 128 | On | 3.81 | Yes | Done |
+| Ref (20 epochs) | 0.05 | 5e-4 | 128 | On | 3.81 | Yes | Done |
 | 01 | 0.001 | 0 | 64 | On | | | To run |
 | 02 | 0.001 | 0 | 256 | On | | | To run |
 | 03 | 0.001 | 1e-4 | 64 | On | | | To run |
@@ -156,6 +156,7 @@ Do not try every combination of everything. Change one group at a time, in this 
 - The jump **at** the switch is expected and does not count.
 - Milestone 2: all runs train to 40 epochs. Not flat at 40: write "not flat at 40".
 - Settings rows: 20 epochs. If one is not flat, extend its N = 0 and N = 16 together to 40.
+- **Result at 40 epochs:** 9 of 12 pass. Not flat at 40: seed 0 N = 8 (2.20×), seed 1 N = 0 (2.11×), seed 1 N = 8 (5.85×). All three are shape-test jumps; no training loss goes above 1.62×. The cause is not known.
 - **Result at 20 epochs:** 11 of 12 pass. N = 2 seed 1 fails (2.46×). N = 4 seed 0 is close (1.97×).
 - B2–B4 (20 epochs) use the same rule: 5 of 6 pass. B3 seed 0 fails narrowly (2.05×); we report it and do not rerun it unless the team wants to (40 epochs would be a new training). B1 does not: its loss is near zero, so percentages mean little.
 
@@ -184,7 +185,7 @@ To see whether time or a lower learning rate helps, train a longer color phase, 
 | 1 | All | Agree on the open decisions (section 9) | All | – | – |
 | 2 | All | Update the SCC copy (`git pull`) | Maxine | – | – |
 | 3 | 1 | ~~Run B2–B4, 2 seeds~~ **Done** (job 9089808) | – | – | took 17 min |
-| 4 | 2 | Continue all 12 finished runs to 40 epochs | Maxine (suggested) | 2 | 1–1.5 h |
+| 4 | 2 | ~~Continue all 12 finished runs to 40 epochs~~ **Done** (job 9090200) | – | – | took 14 min on 2 GPUs |
 | 5 | 2 | Run seeds 2–4 for every N, 40 epochs | Suggest Thura | 2 | 3–5 h |
 | 6 | 3 | Pilot: rows 01 and 13; check no crash, loss flat, files saved | Maxine | 1, 2 | about 1 h |
 | 7 | 3 | Run the other 16 rows, seed 0, in the round order of section 5 | Maxine | 6 | 4–8 h total, about 1–2 h on 4 GPUs |
@@ -195,7 +196,7 @@ To see whether time or a lower learning rate helps, train a longer color phase, 
 | 12 | 2 | Optional: long color phase L1, L2 (section 6) | Maxine (suggested) | 9 | 4–6 h |
 | 13 | All | Put final figures on the poster | Thura leads | 9 | – |
 
-Times are scaled from our logs (4–8 minutes per training at batch size 128 on a V100). Queue waiting is not included. Rows 4 and 5 can run at the same time. If time is short, do rows 1–6 and rounds 1–2 of row 7.
+Times are scaled from our logs (4–8 minutes per training at batch size 128 on a V100). Queue waiting is not included. If time is short, do rows 1, 2, 5, 6 and rounds 1–2 of row 7.
 
 ---
 
@@ -210,7 +211,7 @@ cd /projectnb/ds598ns/projects/Team2project && git pull
 | Milestone | What | Command |
 |---|---|---|
 | 1 | Mixed baselines B2, B3, B4 (seeds 0 and 1) | `qsub jobs/cmnist_baselines.qsub` |
-| 2 | Continue the 12 finished runs to 40 epochs | `qsub jobs/cmnist_extend.qsub` |
+| 2 | Continue the 12 finished runs to 40 epochs (done) | `qsub jobs/cmnist_extend.qsub` |
 | 2 | Seeds 2 and 3, color phase (then `SEEDS="4"`) | `qsub -v SEEDS="2 3" jobs/cmnist_phase1.qsub` |
 | 2 | Seed 2, shape phase (also 3 and 4) | `qsub -hold_jid cmnist_p1 -v SEED=2,EPOCHS=40 jobs/cmnist_phase2.qsub` |
 | 3 | Pilot | `bash jobs/submit_sweep.sh rows "01 13"` |
@@ -221,12 +222,12 @@ cd /projectnb/ds598ns/projects/Team2project && git pull
 To see a sweep command without submitting it, put `DRY=1` in front. The sweep's rows are in `configs/sweep_rows.csv`.
 
 **Reusing saved models**
-- The 12 finished runs **continue from their saved epoch-20 checkpoints**; nothing is retrained. Old checkpoints are kept.
+- The 12 finished runs **continued from their saved epoch-20 checkpoints** to 40; nothing is retrained. Old checkpoints are kept.
 - Seeds 2–4, the settings rows and the long color runs are **new trainings**: their seed, colors or settings differ, so no saved model fits.
 
 **Before you start**
 - Check `qstat -u $USER` first. Never submit a job that is already queued or running. Resubmitting a finished or stopped job resumes it.
-- Check space (`df -h .`). One dense baseline training used 2.6 GB, so one seed of all 21 rows is roughly 80 GB; the class drive had 208 GB free on 3 Dec, before 16 GB of baselines.
+- Check space (`df -h .`). One dense baseline training used 2.6 GB, so one seed of all 21 rows is roughly 80 GB; the class drive had 184 GB free on 3 Dec, after the 40-epoch runs.
 
 **Where results go**
 - Logs: `logs/cmnist/<run name>/metrics.csv`

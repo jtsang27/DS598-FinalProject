@@ -1,5 +1,5 @@
 row,round,lr,weight_decay,batch_size,batch_norm,seeds,epochs,n0_final_acc,steps_n0,steps_n16,ratio,n0_flat,n16_flat,color_settled,unstable
-Ref,0,0.05,0.0005,128,on,2.0,20.0,0.98995,46.10155685049446,175.50748138562386,3.8069751517240022,True,True,False,False
+Ref,0,0.05,0.0005,128,on,2.0,40.0,0.993,46.40662765162011,175.72207953944067,3.786572919252106,False,True,False,False
 01,1,0.001,0.0,64,on,,,,,,,,,,
 02,4,0.001,0.0,256,on,,,,,,,,,,
 03,4,0.001,0.0001,64,on,,,,,,,,,,
