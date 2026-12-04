@@ -29,7 +29,7 @@ MILESTONE 3: SETTINGS
 
 | Milestone | Question | Status |
 |---|---|---|
-| **1. Baseline** | Does color help fully, partly or not at all? | B1 and B5 done; B2, B3, B4 to run |
+| **1. Baseline** | Does color help fully, partly or not at all? | **Done** (2 seeds) |
 | **2. Plasticity** | How does the model change from color to shape, and how slow is it? | First round done, 2 seeds |
 | **3. Settings** | Which settings make the slowdown bigger or smaller? | Not run |
 
@@ -69,9 +69,9 @@ Here we compare **five training datasets**: five separate models, each trained o
 | | Training colors | Epochs | Final training loss | Shape test | It learned | Status |
 |---|---|---|---|---|---|---|
 | **B1** | 100% matched | 16 | 0.0007–0.0026 | 11–12% | Color | Done |
-| **B2** | 75% matched, 25% random | 20 | ? | ? | ? | To run |
-| **B3** | 50 / 50 | 20 | ? | ? | ? | To run |
-| **B4** | 25 / 75 | 20 | ? | ? | ? | To run |
+| **B2** | 75% matched, 25% random | 20 | about 0.014 | about 99% | Shape | Done |
+| **B3** | 50 / 50 | 20 | about 0.014 | about 99% | Shape | Done |
+| **B4** | 25 / 75 | 20 | about 0.016 | about 99% | Shape | Done |
 | **B5** | 100% random | 20 | about 0.016 | about 99% | Shape | Done |
 
 Each is run with seeds 0 and 1. B5 is also the N = 0 model in the switch experiment.
@@ -83,14 +83,29 @@ Each is run with seeds 0 and 1. B5 is also the N = 0 model in the switch experim
 4. Train until the loss is flat (the Step 4 rule; B1 is the exception, because its loss is near zero and has small spikes).
 5. Draw two plots with five lines each: training loss and shape test.
 
-**Result so far (B1 and B5)**
+**Result (average of 2 seeds)**
 
-![Baseline: color only and random colors](../results/cmnist/baseline.png)
+![Baselines B1 to B5](../results/cmnist/baseline.png)
 
-- **B1 (red):** the loss drops almost to zero, but the shape test stays near guessing. It learned color only.
-- **B5 (blue):** the loss falls more slowly, but the shape test reaches about 99%. It learned shape.
-- **The red loss spikes** are brief jumps during color training; we have not proven what triggers them.
-- **Lesson:** a low loss does **not** mean the model learned shape.
+| | Shape test at step 32 | At step 64 | Final | Conflict test |
+|---|---|---|---|---|
+| **B1** (100% match) | 12% | 14% | **11.5%** | 1.4% |
+| **B2** (75%) | 52% | 84% | **99.0%** | 98.8% |
+| **B3** (50%) | 60% | 88% | **99.1%** | 99.0% |
+| **B4** (25%) | 78% | 93% | **99.2%** | 99.2% |
+| **B5** (all random) | 74% | 95% | **99.0%** | 99.0% |
+
+- **Only B1 stays on color.** Even 25% random colors (B2) was enough for the model to learn shape.
+- **More matching color means a slower start,** but every mix ends at about 99%.
+- **Likely reason (not tested):** in a mix, color is sometimes wrong, so the model needs shape.
+- **Lesson:** a low loss does **not** mean the model learned shape. B1 has the lowest loss and fails the shape test.
+
+**Be careful**
+- Only 2 seeds, so small differences (such as B4 and B5) mean little. B1 has 16 epochs, the others 20.
+- 5 of 6 mixed runs are flat. B3, seed 0 narrowly fails: one shape-test jump of 2.05× (limit 2×).
+- The orange dip in the loss near step 8,192 averages only 2 training steps. It is not a real drop.
+- The red loss spikes are brief jumps during color training; we have not proven what triggers them.
+- Do not compare the Gaussian test across B1–B5: its fake images differ for each color mix.
 
 ---
 
@@ -189,7 +204,7 @@ Small loss spikes can appear here. The flat check comes after the switch.
 
 | Order | Do this | Milestone | Owner | Finished when |
 |---|---|---|---|---|
-| 1 | Run the mixed baselines B2, B3, B4 (2 seeds) | 1 | Jonathan, Maxine helps | One loss plot and one shape-test plot with B1–B5 |
+| 1 | ~~Run the mixed baselines B2, B3, B4~~ **Done** | 1 | – | Done |
 | 2 | Continue all 12 finished runs from 20 to 40 epochs | 2 | Maxine (suggested) | Flat check done for all 12 at epoch 40 |
 | 3 | Run seeds 2–4 of Steps 2–4, with 40 shape epochs | 2 | Suggest Thura | Ratio with its spread for every N, 5 seeds |
 | 4 | Run the settings table: 2-row pilot, then the rest | 3 | Maxine | Table filled in |
@@ -197,7 +212,7 @@ Small loss spikes can appear here. The flat check comes after the switch.
 | 6 | CKA / PWCCA on saved models (needs code) | 2–3 | Thura | One figure comparing models |
 | 7 | Poster | All | Thura leads | Dataset, settings, results |
 
-Rows 1–3 can run at the same time. **If time is short:** do rows 1–3 and rounds 1–2 of the settings table.
+Rows 2 and 3 can run at the same time. **If time is short:** do rows 2–3 and rounds 1–2 of the settings table.
 
 **What each result would mean**
 

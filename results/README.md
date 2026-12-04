@@ -40,7 +40,7 @@ Plasticity ratio = Phase-2 steps to reach 90% of the control's final random-colo
   - **`switch.png`: the loss figure to present.** Training loss (log scale) and shape accuracy for the first 512 steps after the switch, one line per N. The loss starts at about 9–15: the network is still answering by color, so it is confidently wrong. Longer color phases (N = 16 most) recover more slowly.
   - `overlay.png`: shape learning in Phase 2 for every N, over the whole phase.
   - `branch_N{n}.png`: both phases for one branch, with the switch marked. The loss panel is on a log scale and leaves out the start-up steps < 64.
-  - `baseline.png`: fresh networks trained on one color mix each, with no switch. B1 (color always matches) and B5 (random colors) so far; the 75/25, 50/50 and 25/75 mixes are not run yet.
+  - `baseline.png`: fresh networks trained on one color mix each, with no switch. B1 (color always matches) to B5 (random colors), seeds 0 and 1. Only B1 stays on color; B2–B5 all reach about 99% on the shape test.
   - `switch_simple_N8.png`: the switch at N = 8 with one line per panel (training loss, shape test).
   - `plasticity_table.csv`: the table above.
   - `plasticity_table_20ep.csv`: the same table judged at 20 shape epochs; it stays the same after the runs are extended to 40.

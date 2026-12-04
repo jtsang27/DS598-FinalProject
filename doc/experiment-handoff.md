@@ -16,7 +16,7 @@
 
 | Milestone | Question it answers | Owner | Status |
 |---|---|---|---|
-| **1. Baseline** (Step 1) | What does the model learn from each kind of data? | Jonathan (Maxine helps) | 2 of 5 done |
+| **1. Baseline** (Step 1) | What does the model learn from each kind of data? | Jonathan (Maxine helps) | **Done** (5 of 5, 2 seeds) |
 | **2. Plasticity** (Steps 2–5) | How much does color training slow shape learning? | Thura | First round done |
 | **3. Settings** (Step 6) | Which settings change the slowdown? | Maxine (Thura reviews, Jonathan helps) | Not started |
 | **Optional** | Pause and change a setting; color-only data | Not assigned | Not started |
@@ -55,9 +55,9 @@ Train five **fresh** models. Change only the color mix.
 | ID | Training colors | `--color-corr` | Epochs | Seeds | Status |
 |---|---|---|---|---|---|
 | B1 | 100% match the digit | 1.00 | 16 | 0, 1 | **Done** (color-phase runs) |
-| B2 | 75% match, 25% random | 0.75 | 20 | 0, 1 | To run |
-| B3 | 50 / 50 | 0.50 | 20 | 0, 1 | To run |
-| B4 | 25 / 75 | 0.25 | 20 | 0, 1 | To run |
+| B2 | 75% match, 25% random | 0.75 | 20 | 0, 1 | **Done** |
+| B3 | 50 / 50 | 0.50 | 20 | 0, 1 | **Done** |
+| B4 | 25 / 75 | 0.25 | 20 | 0, 1 | **Done** |
 | B5 | 100% random ("jumbled") | 0.00 | 20 | 0, 1 | **Done** (N = 0 runs; use their first 20 epochs) |
 
 - "Random" means one of 10 colors, so about 1 in 10 still matches by luck. 75% really means about 77.5% matching.
@@ -155,9 +155,9 @@ Do not try every combination of everything. Change one group at a time, in this 
 
 - The jump **at** the switch is expected and does not count.
 - Milestone 2: all runs train to 40 epochs. Not flat at 40: write "not flat at 40".
-- Settings rows and B2–B4: 20 epochs. If one is not flat, extend it to 40; for a settings row, extend its N = 0 and N = 16 together.
+- Settings rows: 20 epochs. If one is not flat, extend its N = 0 and N = 16 together to 40.
 - **Result at 20 epochs:** 11 of 12 pass. N = 2 seed 1 fails (2.46×). N = 4 seed 0 is close (1.97×).
-- B2–B4 use the same rule. B1 does not: its loss is near zero, so percentages mean little.
+- B2–B4 (20 epochs) use the same rule: 5 of 6 pass. B3 seed 0 fails narrowly (2.05×); we report it and do not rerun it unless the team wants to (40 epochs would be a new training). B1 does not: its loss is near zero, so percentages mean little.
 
 **Optional extra test (before the switch).** The color loss is tiny but spikes, and its usual (median) value rises slightly. By the 0.01 rule below, seed 1 is settled and seed 0 is not:
 
@@ -183,7 +183,7 @@ To see whether time or a lower learning rate helps, train a longer color phase, 
 |---|---|---|---|---|---|
 | 1 | All | Agree on the open decisions (section 9) | All | – | – |
 | 2 | All | Update the SCC copy (`git pull`) | Maxine | – | – |
-| 3 | 1 | Run B2–B4, 2 seeds | Jonathan | 2 | under 1 h |
+| 3 | 1 | ~~Run B2–B4, 2 seeds~~ **Done** (job 9089808) | – | – | took 17 min |
 | 4 | 2 | Continue all 12 finished runs to 40 epochs | Maxine (suggested) | 2 | 1–1.5 h |
 | 5 | 2 | Run seeds 2–4 for every N, 40 epochs | Suggest Thura | 2 | 3–5 h |
 | 6 | 3 | Pilot: rows 01 and 13; check no crash, loss flat, files saved | Maxine | 1, 2 | about 1 h |
@@ -195,7 +195,7 @@ To see whether time or a lower learning rate helps, train a longer color phase, 
 | 12 | 2 | Optional: long color phase L1, L2 (section 6) | Maxine (suggested) | 9 | 4–6 h |
 | 13 | All | Put final figures on the poster | Thura leads | 9 | – |
 
-Times are scaled from our logs (4–8 minutes per training at batch size 128 on a V100). Queue waiting is not included. Rows 3, 4 and 5 can run at the same time. If time is short, do rows 1–6 and rounds 1–2 of row 7.
+Times are scaled from our logs (4–8 minutes per training at batch size 128 on a V100). Queue waiting is not included. Rows 4 and 5 can run at the same time. If time is short, do rows 1–6 and rounds 1–2 of row 7.
 
 ---
 
@@ -222,11 +222,11 @@ To see a sweep command without submitting it, put `DRY=1` in front. The sweep's 
 
 **Reusing saved models**
 - The 12 finished runs **continue from their saved epoch-20 checkpoints**; nothing is retrained. Old checkpoints are kept.
-- Seeds 2–4, B2–B4, the settings rows and the long color runs are **new trainings**: their seed, colors or settings differ, so no saved model fits.
+- Seeds 2–4, the settings rows and the long color runs are **new trainings**: their seed, colors or settings differ, so no saved model fits.
 
 **Before you start**
 - Check `qstat -u $USER` first. Never submit a job that is already queued or running. Resubmitting a finished or stopped job resumes it.
-- Check space. One training saves about 1 GB, so one seed of all 21 rows is about 63 GB; the class drive had 208 GB free on 3 Dec.
+- Check space (`df -h .`). One dense baseline training used 2.6 GB, so one seed of all 21 rows is roughly 80 GB; the class drive had 208 GB free on 3 Dec, before 16 GB of baselines.
 
 **Where results go**
 - Logs: `logs/cmnist/<run name>/metrics.csv`
