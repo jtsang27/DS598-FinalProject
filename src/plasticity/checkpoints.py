@@ -103,7 +103,8 @@ def load_checkpoint(path, device: str = "cpu") -> tuple[nn.Module, dict]:
 
 def load_training_state(path, model: nn.Module, optimizer, device) -> dict:
     """Restore model, optimizer and RNG states from a full-state save; returns extra_state."""
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+    # On the CPU: generator states must stay there, and load_state_dict copies to the device.
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
     if not ckpt.get("full_state"):
         raise ValueError(f"{path} is not a full-state checkpoint (no optimizer/RNG state)")
     model.load_state_dict(ckpt["model_state"])

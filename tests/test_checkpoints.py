@@ -120,3 +120,18 @@ def test_load_checkpoint_rebuilds_batch_norm_setting(tmp_path):
     torch.save(old, tmp_path / "old.pt")
     m, _ = load_checkpoint(tmp_path / "old.pt")
     assert any(isinstance(x, torch.nn.BatchNorm2d) for x in m.modules())
+
+
+def test_load_training_state_keeps_saved_state_on_cpu(tmp_path):
+    """Generator.set_state needs CPU tensors, so resuming on a GPU must not move extra_state
+    there. The meta device stands in for a GPU."""
+    cfg = RunConfig(experiment="cmnist_phase2", branch_n=0)
+    model = resnet18_cifar()
+    opt = torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
+    gen = torch.Generator().manual_seed(3)
+    path = tmp_path / "step_000000001.pt"
+    save_checkpoint(path, model, cfg, step=1, phase="phase2", phase_step=1, epoch=0.0,
+                    data_recipe={}, optimizer=opt, extra_state={"color_gen": gen.get_state()})
+    extra = load_training_state(path, model, opt, "meta")
+    assert extra["color_gen"].device.type == "cpu"
+    torch.Generator().set_state(extra["color_gen"])
