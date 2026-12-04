@@ -26,7 +26,7 @@
 - Checkpoint files named `step_{global_step:09d}.pt`; contents per design §5.7.
 - SGE resources (from the user): `-l gpus=2 -l gpu_c=7.0 -l h_rt=02:00:00 -l mem_free=32G -pe smp 8`, plus `-P ds598ns`, job output to `logs/sge/`. The training code uses one GPU per run, so a 2-GPU job runs two runs side by side (`CUDA_VISIBLE_DEVICES=0` and `=1`); runs longer than 2 h continue by resubmitting the same job (auto-resume).
 - Run-level settings that metrics rows don't carry (Phase-2 branch N, the setting prefix) are parsed from `run_id` (suffix `_N{n}ep`; prefix = `run_id` without it).
-- Teammates have read-only access: every written file must be group-readable (`umask 022`; the folder is setgid group `ds598ns`).
+- Teammates can write: every written file is group-writable (`umask 002`; the folder is setgid group `ds598ns`, made group-writable on 4 Dec 2026).
 
 ## Review Focus
 
@@ -354,7 +354,7 @@ Behavior the tests pin:
 - **cmnist_phase2:** requires `branch_n`. Loads weights from `checkpoints/cmnist/<phase1 run_id>/step_{branch_n·spe:09d}.pt` (N = 0 → step 0); if missing, raises `FileNotFoundError` naming the path. Fresh SGD optimizer. Each batch uses random colors (`color_corr=0`). `phase2_epochs` epochs, phase `"phase2"`; `global_step` continues from the branch step, `phase_step` restarts at 0.
 - At each step in `check_steps`: evaluate, log rows (one per test set), and save a checkpoint if the step is in `save_steps`; full state if in `full_state_steps` or `full_state_every_s` elapsed. Every save appends to the manifest.
 - **Resume:** if the checkpoint dir already holds full-state saves, load the latest with `load_training_state`, continue from its step, and skip logging checks `≤ MetricsLogger.last_step()`.
-- Files are created with `os.umask(0o022)`.
+- Files are created with `os.umask(0o002)`.
 
 - [ ] **Step 1: Write the failing tests** (all on CPU with `fake_raw`, tiny settings: `batch_size=16`, `train_subset=200`, `eval_size=100`, `total_steps=20`, `phase1_epochs=2`, `phase2_epochs=1`, `durations=[0,1,2]`, `amp=False`):
 
@@ -448,7 +448,7 @@ def test_cli_writes_all_figures(tmp_path): ...
 **Interfaces:**
 - Consumes: the CLIs from Tasks 6 and 7.
 - `setup_env.sh`: `module load python3/3.12.4`; create `env/` venv if missing; `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124`; `pip install -e ".[test]"`; print `torch.__version__`.
-- Every `.qsub` starts with: `#$ -P ds598ns`, `#$ -l gpus=2`, `#$ -l gpu_c=7.0`, `#$ -l h_rt=02:00:00`, `#$ -l mem_free=32G`, `#$ -pe smp 8`, `#$ -j y`, `#$ -o logs/sge/`, `#$ -N <name>`; then `cd /projectnb/ds598ns/projects/Team2project`, `module load python3/3.12.4`, `source env/bin/activate`, `umask 022`, `nvidia-smi -L`, run the CLI(s), then (for training jobs) the plot CLI. Each run in a job uses `--num-workers 3`.
+- Every `.qsub` starts with: `#$ -P ds598ns`, `#$ -l gpus=2`, `#$ -l gpu_c=7.0`, `#$ -l h_rt=02:00:00`, `#$ -l mem_free=32G`, `#$ -pe smp 8`, `#$ -j y`, `#$ -o logs/sge/`, `#$ -N <name>`; then `cd /projectnb/ds598ns/projects/Team2project`, `module load python3/3.12.4`, `source env/bin/activate`, `umask 002`, `nvidia-smi -L`, run the CLI(s), then (for training jobs) the plot CLI. Each run in a job uses `--num-workers 3`.
 - `cifar_fresh.qsub` runs two seeds side by side, one per GPU: `SEEDS` from `qsub -v` (default `"0 1"`), `SCHEDULE` (default dense). Each line: `CUDA_VISIBLE_DEVICES=i python -m plasticity.train ... --seed s &`, then `wait`. Resubmitting the same command continues both runs where they stopped.
 - `cmnist_phase1.qsub` runs Phase 1 for two seeds the same way (`SEEDS`, default `"0 1"`).
 - `cmnist_phase2.qsub` is an array job `#$ -t 1-3`; task i runs two branches side by side, N pairs `(0 1) (2 4) (8 16)`; submitted with `-hold_jid cmnist_p1` so it waits for Phase 1. `SEED` from `qsub -v` (default 0).

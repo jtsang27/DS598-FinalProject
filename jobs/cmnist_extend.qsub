@@ -19,7 +19,7 @@ cd /projectnb/ds598ns/projects/Team2project
 module load python3/3.12.4
 source env/bin/activate
 set -euo pipefail
-umask 022
+umask 002
 export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
 nvidia-smi -L
 # Use the GPUs the scheduler assigned (CUDA_VISIBLE_DEVICES, e.g. "2,3"); default 0,1.

@@ -5,6 +5,7 @@ image, so the tests share one uninterrupted CIFAR run (and its cached test sets)
 10 images per test set, and use a 32-image train set (2 steps per epoch) for colored MNIST.
 """
 import json
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -358,3 +359,13 @@ def test_resubmission_does_not_shorten_phase2(tmp_path, fake_raw):
     train(cfg, raw=raw, device="cpu")
     assert pd.read_csv(logs / "metrics.csv").phase_step.max() == 4
     assert json.loads((logs / "run_config.json").read_text())["phase2_epochs"] == 2
+
+
+def test_train_makes_new_files_group_writable(tmp_path):
+    old = os.umask(0o022)
+    try:
+        with pytest.raises(ValueError):
+            train_mod.train(RunConfig("cmnist_phase2", root=str(tmp_path)))  # no branch_n: stops early
+        assert os.umask(0o022) == 0o002
+    finally:
+        os.umask(old)

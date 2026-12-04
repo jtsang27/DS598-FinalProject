@@ -173,7 +173,7 @@ def _keep_longer_phase2(cfg: RunConfig, log_dir: Path) -> RunConfig:
 # -------------------------------------------------------------------- training
 def train(cfg: RunConfig, raw: dict | None = None, device: str | None = None) -> Path:
     """Train (or resume) one run; returns its log directory. One process per run."""
-    os.umask(0o022)
+    os.umask(0o002)  # group-writable: teammates in ds598ns can add and update results
     log_dir = run_dirs(cfg)["logs"]  # raises for phase 2 without branch_n
     with _run_lock(log_dir, run_id(cfg)):
         return _train(_keep_longer_phase2(cfg, log_dir), raw, device)

@@ -226,6 +226,7 @@ To see a sweep command without submitting it, put `DRY=1` in front. The sweep's 
 - Seeds 2–4, the settings rows and the long color runs are **new trainings**: their seed, colors or settings differ, so no saved model fits.
 
 **Before you start**
+- **Permissions:** the folder is writable by group `ds598ns` (set 4 Dec). Job scripts use `umask 002`, so their files stay writable for the team. Add `umask 002` to your `~/.bashrc` too. Add new runs; never delete someone else's.
 - Check `qstat -u $USER` first. Never submit a job that is already queued or running. Resubmitting a finished or stopped job resumes it.
 - Check space (`df -h .`). One dense baseline training used 2.6 GB, so one seed of all 21 rows is roughly 80 GB; the class drive had 184 GB free on 3 Dec, after the 40-epoch runs.
 

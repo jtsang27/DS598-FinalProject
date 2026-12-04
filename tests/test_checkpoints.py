@@ -135,3 +135,13 @@ def test_load_training_state_keeps_saved_state_on_cpu(tmp_path):
     extra = load_training_state(path, model, opt, "meta")
     assert extra["color_gen"].device.type == "cpu"
     torch.Generator().set_state(extra["color_gen"])
+
+
+def test_saved_file_is_group_writable_under_umask_002(tmp_path):
+    old = os.umask(0o002)
+    try:
+        save_checkpoint(tmp_path / "s.pt", resnet18_cifar(), RunConfig("cifar_fresh"), step=0,
+                        phase="train", phase_step=0, epoch=0.0, data_recipe={})
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE((tmp_path / "s.pt").stat().st_mode) == 0o664
