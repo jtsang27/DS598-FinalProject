@@ -600,6 +600,12 @@ def load_sweep_rows(path: Path = SWEEP_ROWS) -> pd.DataFrame:
     return pd.read_csv(path, dtype={"row": str})
 
 
+def _row_setting(r) -> str:
+    """Run-id stem (no seed / branch) of one row of configs/sweep_rows.csv."""
+    return (f"resnet18_a1.0_lr{float(r.lr)}_wd{float(r.weight_decay)}"
+            f"_bs{int(r.batch_size)}_color1.00" + ("" if r.batch_norm == "on" else "_nobn"))
+
+
 def sweep_table(df: pd.DataFrame, rows: pd.DataFrame,
                 max_epochs: int | None = None) -> pd.DataFrame:
     """Settings table: N = 16 against its own N = 0, over the seeds that have both.
@@ -612,8 +618,7 @@ def sweep_table(df: pd.DataFrame, rows: pd.DataFrame,
     df = df[df["test_set"] == "color_random"].sort_values(["run_id", "phase_step"])
     out = []
     for r in rows.itertuples():
-        setting = (f"resnet18_a1.0_lr{float(r.lr)}_wd{float(r.weight_decay)}"
-                   f"_bs{int(r.batch_size)}_color1.00" + ("" if r.batch_norm == "on" else "_nobn"))
+        setting = _row_setting(r)
         sdf = df[df["setting"] == setting]
         rec = {c: None for c in _SWEEP_COLUMNS}
         rec.update(row=r.row, round=r.round, lr=r.lr, weight_decay=r.weight_decay,
@@ -651,6 +656,79 @@ def sweep_table(df: pd.DataFrame, rows: pd.DataFrame,
         rec["steps_n16"] = table.loc[SWEEP_N, "steps_to_target"]
         rec["ratio"] = table.loc[SWEEP_N, "ratio"]
     return pd.DataFrame(out, columns=_SWEEP_COLUMNS)
+
+
+SWEEP_FIG_COLS = 4
+
+
+def _sweep_curves(df: pd.DataFrame, rows: pd.DataFrame) -> list:
+    """(row, phase-2 shape-test rows of N = 0 and N = 16) for every row with both, each cut to
+    the 20-epoch length the settings table uses, over the seeds that have both branches."""
+    df = df if "setting" in df else _annotate(df)
+    df = df[(df["test_set"] == "color_random") & (df["phase"] == "phase2")]
+    out = []
+    for r in rows.itertuples():
+        p2 = df[(df["setting"] == _row_setting(r)) & df["branch_n"].isin([0, SWEEP_N])]
+        done = [_cut_epochs(g, STANDARD_EPOCHS) for _, g in p2.groupby("run_id")
+                if _run_epochs(g) >= STANDARD_EPOCHS - 1e-6]
+        if done:
+            p2 = _common_length(pd.concat(done))
+            if set(p2["branch_n"]) == {0, SWEEP_N}:
+                out.append((r, p2))
+    return out
+
+
+def plot_sweep_rows(df: pd.DataFrame, rows: pd.DataFrame, out_dir: Path) -> list[Path]:
+    """One panel per settings row that has N = 0 and N = 16: ``sweep_shape.png`` (shape-test
+    accuracy after the switch) and ``sweep_loss.png`` (training loss after the switch).
+    Empty list if no row has both yet."""
+    curves = _sweep_curves(df, rows)
+    if not curves:
+        return []
+    ratios = sweep_table(df, rows, STANDARD_EPOCHS).set_index("row")["ratio"]
+    paths = []
+    for name, col in (("sweep_shape.png", "acc"), ("sweep_loss.png", "train_loss_avg")):
+        paths.append(_save(_draw_sweep_rows(curves, ratios, col), Path(out_dir) / name))
+    return paths
+
+
+def _draw_sweep_rows(curves: list, ratios: pd.Series, col: str):
+    ncols = min(SWEEP_FIG_COLS, len(curves))
+    nrows = -(-len(curves) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3.6 * ncols, 3.0 * nrows), squeeze=False)
+    for ax, (r, p2) in zip(axes.flat, curves):
+        for n, color, label in ((0, "black", "N = 0 (fresh)"), (SWEEP_N, "#7b5ea7", f"N = {SWEEP_N}")):
+            sub = p2[p2["branch_n"] == n].dropna(subset=[col])
+            if col == "acc":
+                sub = sub.assign(acc=sub["acc"] * 100)
+            _line(ax, sub, "phase_step", col, label, color)
+        _style_log2(ax, p2["phase_step"].max())
+        ticks = [t for t in ax.get_xticks() if t == 0.5 or np.log2(t) % 2 == 0]  # 0, 1, 4, 16..
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(["0"] + [f"{int(t)}" for t in ticks[1:]])
+        ratio = ratios.get(r.row)
+        bn = "" if r.batch_norm == "on" else ", BN off"
+        ax.set_title(f"Row {r.row}: lr {r.lr}, wd {r.weight_decay}, batch {r.batch_size}{bn}\n"
+                     + (f"ratio {ratio:.2f}" if pd.notna(ratio) else "ratio: none"), fontsize=9)
+        if col == "acc":
+            ax.set_ylim(0, 105)
+            ax.axhline(100 * CHANCE, color="gray", ls=":", lw=1)
+        else:
+            _log_y(ax)
+        ax.grid(alpha=0.3)
+        ax.tick_params(labelsize=7)
+    for ax in axes.flat[len(curves):]:
+        ax.axis("off")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("shape test accuracy (%)" if col == "acc" else "training loss, log scale")
+    for ax in axes[-1, :]:
+        ax.set_xlabel("steps after the switch (log2)")
+    axes.flat[0].legend(fontsize=7)
+    what = "Shape test" if col == "acc" else "Training loss"
+    fig.suptitle(f"{what} after the switch, per settings row ({STANDARD_EPOCHS} shape epochs)",
+                 fontsize=11)
+    fig.tight_layout()
+    return fig
 
 
 def plasticity_table(df: pd.DataFrame, target_frac: float = 0.9) -> pd.DataFrame:
@@ -720,6 +798,9 @@ def main(argv=None) -> None:
         sweep = sweep_table(df, load_sweep_rows())
         sweep.to_csv(fig_dir / "sweep_table.csv", index=False)
         print(sweep.to_string(index=False))
+        for p in plot_sweep_rows(df.replace([np.inf, -np.inf], np.nan), load_sweep_rows(),
+                                 fig_dir):
+            print(p)
     # A diverged run can log NaN/inf: the tables above use the raw log, figures skip the values.
     df = df.replace([np.inf, -np.inf], np.nan)
     if baseline_runs(df):

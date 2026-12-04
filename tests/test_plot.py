@@ -599,3 +599,20 @@ def test_submit_sweep_rejects_duplicate_rows():
     bad = go("rows", "01 13 01")
     assert bad.returncode != 0 and "01" in bad.stderr and "qsub" not in bad.stdout
     assert go("rows", "01 13").returncode == 0
+
+
+def test_sweep_figures_one_panel_per_finished_row(tmp_path):
+    a = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"          # row 07: both branches
+    b = "resnet18_a1.0_lr0.1_wd0.0_bs64_seed0_color1.00"           # row 13: N = 16 missing
+    df = pd.concat([_shape_run(a + "_N0ep", 2), _shape_run(a + "_N16ep", 4),
+                    _shape_run(b + "_N0ep", 2)])
+    rows = P.load_sweep_rows()
+    assert [r.row for r, _ in P._sweep_curves(df, rows)] == ["07"]
+    paths = P.plot_sweep_rows(df, rows, tmp_path)
+    assert [p.name for p in paths] == ["sweep_shape.png", "sweep_loss.png"]
+    assert all(p.exists() for p in paths)
+    fig = P._draw_sweep_rows(P._sweep_curves(df, rows), P.sweep_table(df, rows, 20)
+                             .set_index("row")["ratio"], "acc")
+    title = fig.axes[0].get_title()
+    assert title.startswith("Row 07: lr 0.01") and "ratio" in title and "none" not in title
+    assert P.plot_sweep_rows(_shape_run(b + "_N0ep", 2), rows, tmp_path / "x") == []
