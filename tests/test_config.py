@@ -73,3 +73,22 @@ def test_run_id_suffixes_only_for_non_defaults():
     assert run_id(p2) == base + "_nobn_p1ep64_N16ep"
     assert phase1_run_id(p2) == base + "_nobn_p1ep64"
     assert "_p1ep" not in run_id(RunConfig("cifar_fresh", phase1_epochs=64))
+
+
+def test_phase2_override_gets_own_run_id_but_same_phase1():
+    base = RunConfig("cmnist_phase2", branch_n=16)
+    lr = replace(base, phase2_lr=0.1)
+    wd = replace(base, phase2_weight_decay=5e-3)
+    assert run_id(lr).endswith("_color1.00_p2lr0.1_N16ep")
+    assert run_id(wd).endswith("_color1.00_p2wd0.005_N16ep")
+    assert len({run_id(base), run_id(lr), run_id(wd)}) == 3
+    assert phase1_run_id(lr) == phase1_run_id(wd) == phase1_run_id(base)
+    assert lr.phase2_optim() == (0.1, base.weight_decay)
+    assert wd.phase2_optim() == (base.lr, 5e-3)
+    assert base.phase2_optim() == (base.lr, base.weight_decay)
+
+
+def test_phase2_override_rejected_outside_phase2():
+    for exp in ("cmnist_phase1", "cifar_fresh"):
+        with pytest.raises(ValueError, match="phase2_lr"):
+            RunConfig(exp, phase2_lr=0.1)

@@ -369,3 +369,21 @@ def test_train_makes_new_files_group_writable(tmp_path):
         assert os.umask(0o022) == 0o002
     finally:
         os.umask(old)
+
+
+def test_phase2_override_branches_from_unchanged_phase1(tmp_path, fake_raw):
+    p1 = tiny("cmnist_phase1", tmp_path, train_subset=32, save_schedule="sparse")
+    logs1 = train(p1, raw=fake_raw("mnist"), device="cpu")
+    df1 = pd.read_csv(logs1 / "metrics.csv")
+    spe = 32 // 16
+    cfg = tiny("cmnist_phase2", tmp_path, train_subset=32, branch_n=1, save_schedule="sparse",
+               phase2_lr=0.5, phase2_weight_decay=0.0)
+    logs = train(cfg, raw=fake_raw("mnist"), device="cpu")
+    df = pd.read_csv(logs / "metrics.csv")
+    assert "_p2lr0.5_p2wd0.0_N1ep" in logs.name
+    assert (df.lr == 0.5).all()                      # the override is what gets logged
+    assert set(pd.read_csv(logs1 / "metrics.csv").lr) == {p1.lr}
+    start1 = df1[df1.global_step == spe].set_index("test_set").acc
+    start2 = df[df.phase_step == 0].set_index("test_set").acc
+    assert (start1 - start2).abs().max() < 1e-6      # starts from the same phase-1 weights
+    assert "intervention at the switch" in (logs / "train.log").read_text()
