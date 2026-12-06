@@ -1,0 +1,32 @@
+{
+  "experiment": "cmnist_phase2",
+  "seed": 0,
+  "alpha": 1.0,
+  "lr": 0.01,
+  "momentum": 0.9,
+  "weight_decay": 0.0001,
+  "batch_size": 64,
+  "total_steps": 65536,
+  "phase1_epochs": 16,
+  "durations": [
+    0,
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "phase2_epochs": 20,
+  "branch_n": 0,
+  "phase2_lr": null,
+  "phase2_weight_decay": null,
+  "color_corr": 1.0,
+  "batch_norm": false,
+  "eval_size": 10000,
+  "save_schedule": "dense",
+  "amp": true,
+  "num_workers": 3,
+  "full_state_every_s": 1800,
+  "train_subset": null,
+  "root": "."
+}
