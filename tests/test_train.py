@@ -387,3 +387,41 @@ def test_phase2_override_branches_from_unchanged_phase1(tmp_path, fake_raw):
     start2 = df[df.phase_step == 0].set_index("test_set").acc
     assert (start1 - start2).abs().max() < 1e-6      # starts from the same phase-1 weights
     assert "intervention at the switch" in (logs / "train.log").read_text()
+
+
+def test_phase2_weight_decay_zero_reaches_the_optimizer(tmp_path, fake_raw):
+    """A 0.0 override must switch weight decay off, not fall back to the Phase-1 value."""
+    raw = fake_raw("mnist")
+    train(_small("cmnist_phase1", tmp_path), raw=raw, device="cpu")
+    cfg = _small("cmnist_phase2", tmp_path, branch_n=1, phase2_weight_decay=0.0)
+    assert cfg.weight_decay == 5e-4
+    logs = train(cfg, raw=raw, device="cpu")
+    assert logs.name.endswith("_p2wd0.0_N1ep")
+    last = sorted(run_dirs(cfg)["ckpt"].glob("step_*.pt"))[-1]
+    groups = torch.load(last, weights_only=False)["optimizer_state"]["param_groups"]
+    assert [g["weight_decay"] for g in groups] == [0.0]
+    assert [g["lr"] for g in groups] == [cfg.lr]
+    assert "weight_decay 0.0005 -> 0.0" in (logs / "train.log").read_text()
+
+
+def test_color_strength_phase2_branches_from_weaker_color_phase1(tmp_path, fake_raw):
+    """Color-strength runs: Phase 1 with color_corr < 1 and a non-default length (dense saves),
+    then Phase 2 on random colors from N = 0 and from a later epoch."""
+    raw = fake_raw("mnist")
+    p1 = tiny("cmnist_phase1", tmp_path, train_subset=32, color_corr=0.25, phase1_epochs=2,
+              durations=[0, 2], save_schedule="dense")
+    logs1 = train(p1, raw=raw, device="cpu")
+    df1 = pd.read_csv(logs1 / "metrics.csv")
+    assert logs1.name.endswith("_color0.25_p1ep2")
+    for n in (0, 1):
+        cfg = replace(p1, experiment="cmnist_phase2", branch_n=n)
+        logs = train(cfg, raw=raw, device="cpu")
+        assert logs.name == logs1.name + f"_N{n}ep"
+        df = pd.read_csv(logs / "metrics.csv")
+        start1 = df1[df1.global_step == 2 * n].set_index("test_set").acc
+        start2 = df[df.phase_step == 0].set_index("test_set").acc
+        assert (start1 - start2).abs().max() < 1e-6
+        _, info = load_checkpoint(sorted(run_dirs(cfg)["ckpt"].glob("step_*.pt"))[-1])
+        assert info["data_recipe"]["color_corr"] == 0.0                # trained on random colors
+        assert info["data_recipe"]["phase1_run_id"] == logs1.name
+        assert "color_random" in set(df.test_set)

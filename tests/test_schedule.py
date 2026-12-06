@@ -72,3 +72,12 @@ def test_long_color_branch_points_saved_when_sparse():
     saved = save_steps("cmnist_phase1", "sparse", 468, 64 * 468, [0, 16, 32, 64])
     assert {n * 468 for n in (0, 16, 32, 64)} <= set(saved)
     assert 64 * 468 in full_state_steps("cmnist_phase1", 468, 64 * 468, [0, 16, 32, 64])
+
+
+def test_color_strength_phase1_keeps_the_epoch_16_branch_point():
+    """Colored-MNIST, batch 128: 468 steps per epoch. The color-strength Phase-1 runs (20
+    epochs, dense saves) must hold the weights at epochs 0 and 16 to branch Phase 2 from."""
+    spe, total = 60000 // 128, 20 * (60000 // 128)
+    for schedule in ("dense", "sparse"):
+        saved = set(save_steps("cmnist_phase1", schedule, spe, total, [0, 1, 2, 4, 8, 16]))
+        assert {0, 4 * spe, 16 * spe} <= saved, schedule

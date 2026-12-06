@@ -92,3 +92,49 @@ def test_phase2_override_rejected_outside_phase2():
     for exp in ("cmnist_phase1", "cifar_fresh"):
         with pytest.raises(ValueError, match="phase2_lr"):
             RunConfig(exp, phase2_lr=0.1)
+
+
+def _cli_config(*argv):
+    """Config exactly as ``python -m plasticity.train`` builds it from the command line."""
+    from plasticity.train import _parser
+    args = vars(_parser().parse_args(["--config", "configs/cmnist_phase2.json", *argv]))
+    config = Path(__file__).parents[1] / args.pop("config")
+    return load_config(str(config), {k: v for k, v in args.items() if v is not None})
+
+
+@pytest.mark.parametrize("flag,value,suffix,optim", [
+    ("--phase2-weight-decay", "0", "_p2wd0.0", (0.05, 0.0)),        # 0 is an override, not unset
+    ("--phase2-weight-decay", "5e-3", "_p2wd0.005", (0.05, 5e-3)),
+    ("--phase2-lr", "0.01", "_p2lr0.01", (0.01, 5e-4)),
+    ("--phase2-lr", "0.1", "_p2lr0.1", (0.1, 5e-4)),
+])
+def test_cli_phase2_override_run_id_and_optimizer(flag, value, suffix, optim):
+    cfg = _cli_config("--branch-n", "16", flag, value)
+    ref = "resnet18_a1.0_lr0.05_wd0.0005_bs128_seed0_color1.00"
+    assert run_id(cfg) == ref + suffix + "_N16ep"
+    assert cfg.phase2_optim() == optim
+    assert phase1_run_id(cfg) == ref
+    assert run_id(_cli_config("--branch-n", "0", flag, value)) == ref + suffix + "_N0ep"
+
+
+def test_cli_without_override_keeps_plain_run_id():
+    cfg = _cli_config("--branch-n", "16")
+    assert cfg.phase2_lr is None and cfg.phase2_weight_decay is None
+    assert run_id(cfg) == "resnet18_a1.0_lr0.05_wd0.0005_bs128_seed0_color1.00_N16ep"
+
+
+def test_color_strength_phase2_branches_from_the_p1ep20_color_run():
+    cfg = _cli_config("--branch-n", "16", "--color-corr", "0.25", "--phase1-epochs", "20",
+                      "--seed", "1")
+    p1 = "resnet18_a1.0_lr0.05_wd0.0005_bs128_seed1_color0.25_p1ep20"  # existing Phase-1 runs
+    assert phase1_run_id(cfg) == p1
+    assert run_id(cfg) == p1 + "_N16ep"
+    assert run_id(_cli_config("--branch-n", "0", "--color-corr", "0.5",
+                              "--phase1-epochs", "20")).endswith("_color0.50_p1ep20_N0ep")
+
+
+def test_alpha_runs_have_their_own_phase1():
+    cfg = _cli_config("--branch-n", "16", "--alpha", "0.5", "--seed", "2")
+    assert phase1_run_id(cfg) == "resnet18_a0.5_lr0.05_wd0.0005_bs128_seed2_color1.00"
+    assert run_id(_cli_config("--branch-n", "0", "--alpha", "2")) == \
+        "resnet18_a2.0_lr0.05_wd0.0005_bs128_seed0_color1.00_N0ep"

@@ -616,3 +616,187 @@ def test_sweep_figures_one_panel_per_finished_row(tmp_path):
     title = fig.axes[0].get_title()
     assert title.startswith("Row 07: lr 0.01") and "ratio" in title and "none" not in title
     assert P.plot_sweep_rows(_shape_run(b + "_N0ep", 2), rows, tmp_path / "x") == []
+
+
+# ------------------------------------------------------- question figures (q1 - q4)
+def _hit_steps(hit):
+    """Steps a single ``_shape_run`` curve takes to the 0.9 x 0.99 target (log interpolation)."""
+    r = _shape_run("x", hit)
+    return P._first_reach(r["phase_step"].to_numpy(), r["acc"].to_numpy(), 0.9 * 0.99)
+
+
+def _texts(fig):
+    return [t.get_text() for ax in fig.axes for t in ax.texts] + \
+        [t.get_text() for t in fig.texts]
+
+
+def test_q1_main_effect(tmp_path):
+    df = P._annotate(pd.concat(_full(seeds=(0, 1), ns=(0, 1, 2, 4, 8, 16)).values()))
+    path = P.plot_q1_main_effect(df, tmp_path)
+    assert path == tmp_path / "q1_main_effect.png" and path.stat().st_size > 0
+    fig = P._draw_q1(df)
+    left, right = fig.axes[:2]
+    assert [l.get_label() for l in left.lines][:2] == ["N = 0 (fresh)", "N = 16 color epochs"]
+    assert left.get_xscale() == "log" and len(left.collections) == 2       # seed bands
+    mean = [l for l in right.lines if l.get_label() == "mean curve"][0]
+    assert list(mean.get_xdata()) == [1, 2, 4, 8, 16]
+    want = plasticity_table(df).set_index("branch_n")["ratio"]
+    assert list(mean.get_ydata()) == pytest.approx([want[n] for n in (1, 2, 4, 8, 16)])
+    assert fig._suptitle.get_text().startswith("Q1")
+    P.plt.close(fig)
+
+
+def test_q1_skipped_without_data(tmp_path, capsys):
+    only0 = P._annotate(_shape_run(f"{REF}_seed0_color1.00_N0ep", 2))
+    assert P.plot_q1_main_effect(only0, tmp_path) is None
+    assert not (tmp_path / "q1_main_effect.png").exists()
+    assert "q1_main_effect.png skipped" in capsys.readouterr().out
+
+
+def test_q2_settings_heat_map_and_alpha(tmp_path):
+    row07 = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"           # lr 0.01, wd 0, bs 64
+    row18 = "resnet18_a1.0_lr0.1_wd0.001_bs256_seed0_color1.00"         # lr 0.1, wd 1e-3, bs 256
+    a05 = "resnet18_a0.5_lr0.05_wd0.0005_bs128_seed{}_color1.00"
+    df = P._annotate(pd.concat(
+        [_shape_run(row07 + "_N0ep", 2), _shape_run(row07 + "_N16ep", 4),
+         _shape_run(row18 + "_N0ep", 4), _shape_run(row18 + "_N16ep", 2),
+         *(_shape_run(a05.format(s) + f"_N{n}ep", 2 + n / 8) for s in (0, 1) for n in (0, 16))]))
+    assert P.plot_q2_settings(df, tmp_path).name == "q2_settings.png"
+    fig = P._draw_q2(*P._q2_data(df, P.load_sweep_rows()))
+    bs64, bs256, alpha = fig.axes[:3]
+    r07 = P.pair_ratio(df, "resnet18_a1.0_lr0.01_wd0.0_bs64_color1.00")[0]
+    r18 = P.pair_ratio(df, "resnet18_a1.0_lr0.1_wd0.001_bs256_color1.00")[0]
+    assert r07 > 1 > r18
+    t64 = [t.get_text() for t in bs64.texts]
+    assert any(t.startswith(f"{r07:.2f}") for t in t64) and t64.count("not run") == 8
+    assert any(t.startswith(f"{r18:.2f}") for t in (t.get_text() for t in bs256.texts))
+    img = bs64.images[0]
+    assert img.norm.vcenter == 0                                     # log2(ratio) centered at 1
+    assert img.get_array()[1, 0] == pytest.approx(np.log2(r07))     # row lr 0.01, col wd 0
+    assert np.ma.is_masked(img.get_array()[0, 0])
+    a = [t.get_text() for t in alpha.texts]
+    assert a.count("not run") == 2                                   # alpha 1 (Ref) and 2
+    assert any(t.startswith(f"{P.pair_ratio(df, P._alpha_setting(0.5))[0]:.2f}") for t in a)
+    assert fig._suptitle.get_text().startswith("Q2")
+    P.plt.close(fig)
+
+
+def test_q2_skipped_without_data(tmp_path, capsys):
+    df = P._annotate(_run(f"{REF}_seed0_color1.00", "phase1", lambda e: 0.1, lambda e: 0.5))
+    assert P.plot_q2_settings(df, tmp_path) is None
+    assert "q2_settings.png skipped" in capsys.readouterr().out
+
+
+def _switch_runs():
+    ref = REF + "_seed{}_color1.00"
+    runs = [_shape_run(ref.format(s) + "_N0ep", 1) for s in (0, 1)]        # Ref fresh
+    runs += [_shape_run(ref.format(0) + "_N16ep", 5),                      # unchanged
+             _shape_run(ref.format(1) + "_N16ep", 9),
+             _shape_run(ref.format(0) + "_N4ep", 4),
+             _shape_run(ref.format(1) + "_N4ep", 4),
+             _shape_run(ref.format(0) + "_p2lr0.1_N16ep", 3),              # change, seed 0 only
+             _shape_run(ref.format(0) + "_p2lr0.1_N0ep", 2),               # its own fresh
+             _shape_run(ref.format(0) + "_p2wd0.0_N4ep", 2),               # no own fresh
+             _shape_run(ref.format(1) + "_p2wd0.0_N4ep", 2)]
+    short = _shape_run(ref.format(1) + "_p2lr0.1_N16ep", 1)                # still running
+    runs.append(short[short["phase_step"] <= 1000])
+    return P._annotate(pd.concat(runs))
+
+
+def test_switch_table_definitions():
+    t = P.switch_table(_switch_runs()).set_index(["change", "N"])
+    fresh, unch16, lr16 = _hit_steps(1), _hit_steps(5), _hit_steps(3)
+    row = t.loc[("lr → 0.1", 16)]
+    assert row["seeds"] == "0"                     # seed 1 of the change is unfinished
+    assert row["steps_fixed"] == pytest.approx(lr16)
+    assert t.loc[("unchanged", 16), "steps_fixed"] == pytest.approx(unch16)  # seed 0 only
+    assert row["recovery_pct"] == pytest.approx(100 * (unch16 - lr16) / (unch16 - fresh))
+    assert row["own_fresh_steps"] == pytest.approx(_hit_steps(2))
+    assert row["ratio_vs_own_fresh"] == pytest.approx(lr16 / _hit_steps(2))
+    assert t.loc[("unchanged", 16), "recovery_pct"] == 0
+    assert t.loc[("unchanged", 16), "own_fresh_steps"] == pytest.approx(fresh)
+    wd = t.loc[("wd → 0", 4)]
+    assert wd["seeds"] == "0,1"
+    unch4 = _hit_steps(4)
+    assert wd["recovery_pct"] == pytest.approx(100 * (unch4 - _hit_steps(2)) / (unch4 - fresh))
+    assert pd.isna(wd["own_fresh_steps"]) and pd.isna(wd["ratio_vs_own_fresh"])
+    assert ("wd → 0", 16) not in t.index and ("lr → 0.1", 4) not in t.index
+    assert list(P.switch_table(_switch_runs()).columns[:7]) == [
+        "change", "N", "seeds", "steps_fixed", "recovery_pct", "own_fresh_steps",
+        "ratio_vs_own_fresh"]
+
+
+def test_q3_switch_figure_and_csv(tmp_path):
+    path = P.plot_q3_switch(_switch_runs(), tmp_path)
+    assert path.name == "q3_switch.png" and path.exists()
+    csv = pd.read_csv(tmp_path / "switch_table.csv")
+    assert set(csv["change"]) == {"unchanged", "lr → 0.1", "wd → 0"}
+    fig = P._draw_q3(P.switch_table(_switch_runs()))
+    rec, steps = fig.axes[:2]
+    assert len(rec.patches) == 2 * 4 and len(steps.patches) == 2 * 5   # change x {N=4, N=16}
+    heights = [p.get_height() for p in rec.patches if p.get_height()]
+    assert len(heights) == 2                                        # lr 0.1 @16, wd 0 @4
+    assert "not run" in [t.get_text() for t in rec.texts]
+    labels = [l.get_label() for l in steps.lines]
+    assert any(l.startswith("Ref fresh") for l in labels)
+    assert any(l.startswith("unchanged") for l in labels)
+    assert fig._suptitle.get_text().startswith("Q3")
+    P.plt.close(fig)
+
+
+def test_q3_skipped_without_switch_runs(tmp_path, capsys):
+    df = P._annotate(pd.concat(_full(ns=(0, 4, 16)).values()))
+    t = P.switch_table(df)
+    assert set(t["change"]) == {"unchanged"} and list(t["N"]) == [4, 16]
+    assert P.plot_q3_switch(df, tmp_path) is None
+    assert not (tmp_path / "switch_table.csv").exists()
+    assert "q3_switch.png skipped" in capsys.readouterr().out
+
+
+def test_q4_color_strength(tmp_path):
+    c25 = REF + "_seed{}_color0.25_p1ep20"
+    df = P._annotate(pd.concat(
+        [_shape_run(c25.format(0) + "_N0ep", 2), _shape_run(c25.format(0) + "_N16ep", 3),
+         *(_shape_run(REF + f"_seed{s}_color1.00_N{n}ep", 2 + n / 4) for s in (0, 1)
+           for n in (0, 16)),
+         _run(c25.format(1), "phase1", lambda e: 0.1, lambda e: 0.5)]))
+    assert P.plot_q4_color_strength(df, tmp_path).name == "q4_color_strength.png"
+    fig = P._draw_q4(P._q4_data(df))
+    ax = fig.axes[0]
+    pts = ax.lines[0]
+    assert list(pts.get_xdata()) == [0.25, 1.0]
+    want = [P.pair_ratio(df, P._color_setting(c))[0] for c in (0.25, 1.0)]
+    assert list(pts.get_ydata()) == pytest.approx(want)
+    assert [t.get_text() for t in ax.texts].count("not run") == 2
+    assert any("16 color epochs" in t for t in _texts(fig))           # footnote
+    assert fig._suptitle.get_text().startswith("Q4")
+    P.plt.close(fig)
+
+
+def test_q4_skipped_without_data(tmp_path, capsys):
+    df = P._annotate(_run(REF + "_seed0_color0.25_p1ep20", "phase1", lambda e: 0.1,
+                          lambda e: 0.5))
+    assert P.plot_q4_color_strength(df, tmp_path) is None
+    assert "q4_color_strength.png skipped" in capsys.readouterr().out
+
+
+def test_main_writes_question_figures_from_a_mixed_folder(tmp_path):
+    row07 = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"
+    df = pd.concat([*_full(seeds=(0, 1), ns=(0, 4, 16)).values(),
+                    _switch_runs()[COLUMNS],
+                    _run(REF + "_seed0_color1.00", "phase1", lambda e: 0.1, lambda e: 0.5),
+                    _run(REF + "_seed0_color0.25_p1ep20", "phase1", lambda e: 0.1,
+                         lambda e: 0.5),
+                    _shape_run(REF + "_seed0_color0.25_p1ep20_N0ep", 2),
+                    _shape_run(REF + "_seed0_color0.25_p1ep20_N16ep", 3),
+                    _shape_run(row07 + "_N0ep", 2), _shape_run(row07 + "_N16ep", 4)])
+    df = df.drop_duplicates(["run_id", "phase_step", "test_set"])
+    _write_logs(tmp_path, "cmnist", df[COLUMNS])
+    main(["--root", str(tmp_path), "--experiment", "cmnist"])
+    figs = tmp_path / "figures" / "cmnist"
+    for f in ("q1_main_effect.png", "q2_settings.png", "q3_switch.png",
+              "q4_color_strength.png", "switch_table.csv", "plasticity_table.csv",
+              "sweep_table.csv"):
+        assert (figs / f).stat().st_size > 0, f
+    # switch and color-strength runs are their own settings: the main table is Ref only
+    assert set(pd.read_csv(figs / "plasticity_table.csv")["setting"]) == {P.REFERENCE_SETTING}
