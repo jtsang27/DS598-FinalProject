@@ -760,6 +760,459 @@ def plasticity_table(df: pd.DataFrame, target_frac: float = 0.9) -> pd.DataFrame
                                        "ratio", "reached", "target_acc"])
 
 
+# ---------------------------------------------------- one figure per proposal question
+# Every number here is measured after STANDARD_EPOCHS (20) shape epochs: longer runs are cut,
+# shorter ones are still running and left out. Each figure is skipped (None) without its data.
+RATIO_NOTE = ("ratio = steps to 90% of the fresh model's final shape accuracy, "
+              f"N = {SWEEP_N} ÷ N = 0 (above 1: color slowed shape learning); "
+              f"{STANDARD_EPOCHS} shape epochs")
+Q1_NS = (1, 2, 4, 8, 16)
+Q2_LRS = (0.001, 0.01, 0.1)
+Q2_WDS = (0.0, 1e-4, 1e-3)
+Q2_BATCHES = (64, 256)
+ALPHAS = (0.5, 1.0, 2.0)
+# (label, run-id suffix of the Phase-2 override; see config.run_id)
+SWITCH_CHANGES = (("unchanged", ""), ("lr → 0.1", "_p2lr0.1"), ("wd → 5e-3", "_p2wd0.005"),
+                  ("lr → 0.01", "_p2lr0.01"), ("wd → 0", "_p2wd0.0"))
+SWITCH_NS = (4, 16)
+SWITCH_COLORS = {4: "#e3953b", 16: "#7b5ea7"}
+COLOR_STRENGTHS = (0.25, 0.5, 0.75, 1.0)
+_SWITCH_COLUMNS = ["change", "N", "seeds", "steps_fixed", "recovery_pct", "own_fresh_steps",
+                   "ratio_vs_own_fresh", "target_acc", "ref_fresh_steps", "unchanged_steps",
+                   "seed_steps", "seed_steps_mean", "seed_steps_sd", "seed_final_acc",
+                   "ref_fresh_seed_mean"]
+
+
+def _seed_of(run_id: str) -> int:
+    m = re.search(r"_seed(\d+)", run_id)
+    return int(m.group(1)) if m else -1
+
+
+def _finished_runs(df: pd.DataFrame, setting: str, ns) -> dict:
+    """{(seed, N): shape-test rows} of ``setting``'s Phase-2 runs at branches ``ns`` that have
+    reached STANDARD_EPOCHS, each cut to that length."""
+    d = df[(df["setting"] == setting) & (df["phase"] == "phase2")
+           & (df["test_set"] == "color_random") & df["branch_n"].isin(list(ns))]
+    out = {}
+    for rid, g in d.groupby("run_id"):
+        if _run_epochs(g) >= STANDARD_EPOCHS - 1e-6:
+            out[_seed_of(rid), int(g["branch_n"].iloc[0])] = _cut_epochs(
+                g.sort_values("phase_step"), STANDARD_EPOCHS)
+    return out
+
+
+def _both(runs: dict, n: int, m: int = 0) -> list[int]:
+    return sorted({s for s, b in runs if b == m} & {s for s, b in runs if b == n})
+
+
+def _mean_curve(runs: list) -> tuple[np.ndarray, np.ndarray]:
+    """Seed-mean accuracy at the steps every run has."""
+    g = pd.concat(runs).groupby("phase_step")["acc"].agg(["mean", "count"])
+    g = g[g["count"] == len(runs)]
+    return g.index.to_numpy(dtype=float), g["mean"].to_numpy(dtype=float)
+
+
+def _reach(runs: list, target: float) -> float:
+    return _first_reach(*_mean_curve(runs), target)
+
+
+def pair_ratio(df: pd.DataFrame, setting: str, n: int = SWEEP_N) -> tuple[float, list[int]]:
+    """(ratio of N = ``n`` against N = 0 of the same setting, seeds used), over the seeds that
+    have both finished. NaN ratio if no seed has both or a fresh run is unstable."""
+    df = df if "setting" in df else _annotate(df)
+    runs = _finished_runs(df, setting, (0, n))
+    seeds = _both(runs, n)
+    if not seeds:
+        return float("nan"), []
+    n0 = [runs[s, 0] for s in seeds]
+    if any(_unstable(g) for g in n0):
+        return float("nan"), seeds
+    t = plasticity_table(pd.concat(n0 + [runs[s, n] for s in seeds])).set_index("branch_n")
+    return float(t.loc[n, "ratio"]), seeds
+
+
+def _seeds_text(seeds) -> str:
+    return ",".join(str(s) for s in seeds)
+
+
+def _skip(name: str, why: str) -> None:
+    print(f"{name} skipped: {why}")
+
+
+# Q1 -----------------------------------------------------------------------------------
+def plot_q1_main_effect(df: pd.DataFrame, out_dir: Path) -> Path | None:
+    """Ref: shape test after the switch, fresh (N = 0) vs 16 color epochs, and ratio vs N."""
+    df = df if "setting" in df else _annotate(df)
+    if not _both(_finished_runs(df, REFERENCE_SETTING, (0, SWEEP_N)), SWEEP_N):
+        _skip("q1_main_effect.png", f"no finished Ref N = 0 and N = {SWEEP_N} runs")
+        return None
+    return _save(_draw_q1(df), Path(out_dir) / "q1_main_effect.png")
+
+
+def _draw_q1(df: pd.DataFrame):
+    runs = _finished_runs(df, REFERENCE_SETTING, (0,) + Q1_NS)
+    seeds = _both(runs, SWEEP_N)
+    fig, (curve_ax, ratio_ax) = plt.subplots(1, 2, figsize=(12, 4.4))
+    for n, color, label in ((0, "black", "N = 0 (fresh)"),
+                            (SWEEP_N, "#7b5ea7", f"N = {SWEEP_N} color epochs")):
+        sub = pd.concat([runs[s, n] for s in seeds])
+        _line(curve_ax, sub.assign(acc=sub["acc"] * 100), "phase_step", "acc", label, color)
+    _style_log2(curve_ax, max(g["phase_step"].max() for g in runs.values()))
+    ticks = [t for t in curve_ax.get_xticks() if t == 0.5 or np.log2(t) % 2 == 0]  # 0, 1, 4..
+    curve_ax.set_xticks(ticks)
+    curve_ax.set_xticklabels(["0"] + [f"{int(t)}" for t in ticks[1:]])
+    curve_ax.axhline(100 * CHANCE, color="gray", ls=":", lw=1)
+    curve_ax.set_ylim(0, 102)
+    curve_ax.set_xlabel("steps after the switch (log2; 0 drawn at 0.5)")
+    curve_ax.set_ylabel("shape-test accuracy (%), random colors")
+    curve_ax.set_title(f"Ref, seeds {_seeds_text(seeds)}: mean ± 1 std", fontsize=10)
+    curve_ax.legend(fontsize=8, loc="lower right")
+    table = plasticity_table(pd.concat(runs.values())).set_index("branch_n")
+    ns = [n for n in Q1_NS if n in table.index]
+    ratio_ax.plot(ns, [table.loc[n, "ratio"] for n in ns], "o-", color="#7b5ea7",
+                  label="mean curve")
+    xs, ys = [], []
+    for s in sorted({s for s, b in runs if b == 0}):
+        one = {k: g for k, g in runs.items() if k[0] == s}
+        t = plasticity_table(pd.concat(one.values())).set_index("branch_n")
+        for n in ns:
+            if n in t.index:
+                xs.append(n)
+                ys.append(t.loc[n, "ratio"])
+    ratio_ax.plot(xs, ys, ".", color="gray", alpha=0.6, label="single seeds")
+    ratio_ax.axhline(1, color="black", ls="--", lw=1, label="no slowdown")
+    ratio_ax.set_xscale("log", base=2)
+    ratio_ax.set_xticks(list(Q1_NS))
+    ratio_ax.set_xticklabels([str(n) for n in Q1_NS])
+    ratio_ax.minorticks_off()
+    ratio_ax.set_xlabel("color epochs N before the switch")
+    ratio_ax.set_ylabel("ratio (steps vs fresh)")
+    ratio_ax.set_title("Slowdown vs color-training length", fontsize=10)
+    ratio_ax.legend(fontsize=8)
+    for ax in (curve_ax, ratio_ax):
+        ax.grid(alpha=0.3)
+    fig.suptitle("Q1: Does training on color first slow later shape learning?", fontsize=12)
+    fig.text(0.5, -0.01, RATIO_NOTE.replace(f"N = {SWEEP_N} ÷", "N ÷"),
+             ha="center", fontsize=8, color="#444444")
+    fig.tight_layout()
+    return fig
+
+
+# Q2 -----------------------------------------------------------------------------------
+def _alpha_setting(alpha: float) -> str:
+    return f"resnet18_a{float(alpha)}_lr0.05_wd0.0005_bs128_color1.00"
+
+
+def _q2_data(df: pd.DataFrame, rows: pd.DataFrame):
+    """({batch: (ratio grid lr x wd, seeds grid)}, {alpha: (ratio, seeds)})."""
+    df = df if "setting" in df else _annotate(df)
+    sweep = sweep_table(df, rows, STANDARD_EPOCHS) if len(rows) else pd.DataFrame()
+    grids = {bs: (np.full((len(Q2_LRS), len(Q2_WDS)), np.nan),
+                  np.zeros((len(Q2_LRS), len(Q2_WDS)), dtype=int)) for bs in Q2_BATCHES}
+    for r in sweep.itertuples():
+        if r.batch_norm != "on" or int(r.batch_size) not in grids:
+            continue
+        i = [k for k, v in enumerate(Q2_LRS) if np.isclose(v, float(r.lr))]
+        j = [k for k, v in enumerate(Q2_WDS) if np.isclose(v, float(r.weight_decay))]
+        if i and j and pd.notna(r.ratio):
+            grids[int(r.batch_size)][0][i[0], j[0]] = float(r.ratio)
+            grids[int(r.batch_size)][1][i[0], j[0]] = int(r.seeds)
+    alpha = {a: pair_ratio(df, _alpha_setting(a)) for a in ALPHAS}
+    return grids, alpha
+
+
+def plot_q2_settings(df: pd.DataFrame, out_dir: Path, rows: pd.DataFrame | None = None
+                     ) -> Path | None:
+    """Ratio heat map lr x weight decay per batch size (settings rows), plus alpha bars."""
+    if rows is None:
+        rows = load_sweep_rows() if SWEEP_ROWS.exists() else pd.DataFrame()
+    grids, alpha = _q2_data(df, rows)
+    if (all(np.isnan(g).all() for g, _ in grids.values())
+            and all(np.isnan(r) for r, _ in alpha.values())):
+        _skip("q2_settings.png", "no settings row or alpha run has both N = 0 and N = 16")
+        return None
+    return _save(_draw_q2(grids, alpha), Path(out_dir) / "q2_settings.png")
+
+
+def _ratio_norm(values):
+    """Diverging norm on log2(ratio), centered at ratio 1, symmetric, at least 1/4 .. 4."""
+    from matplotlib.colors import TwoSlopeNorm
+    v = np.log2(np.asarray([x for x in values if np.isfinite(x) and x > 0], dtype=float))
+    lim = max(2.0, float(np.ceil(np.abs(v).max())) if len(v) else 2.0)
+    return TwoSlopeNorm(vmin=-lim, vcenter=0.0, vmax=lim), lim
+
+
+def _draw_q2(grids: dict, alpha: dict):
+    cmap = plt.get_cmap("RdBu_r").with_extremes(bad="#eeeeee")
+    everything = [x for g, _ in grids.values() for x in g.ravel()] + [r for r, _ in alpha.values()]
+    norm, lim = _ratio_norm(everything)
+    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.6), layout="constrained",
+                             gridspec_kw={"width_ratios": [1, 1, 0.85]})
+    im = None
+    for ax, bs in zip(axes[:2], Q2_BATCHES):
+        ratio, seeds = grids[bs]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            logr = np.ma.masked_invalid(np.log2(ratio))
+        im = ax.imshow(logr, cmap=cmap, norm=norm)
+        for i in range(len(Q2_LRS)):
+            for j in range(len(Q2_WDS)):
+                if np.isfinite(ratio[i, j]):
+                    dark = abs(np.log2(ratio[i, j])) > 0.6 * lim
+                    ax.text(j, i, f"{ratio[i, j]:.2f}\n{seeds[i, j]} seed"
+                            + ("s" if seeds[i, j] != 1 else ""), ha="center", va="center",
+                            fontsize=10, color="white" if dark else "black")
+                else:
+                    ax.text(j, i, "not run", ha="center", va="center", fontsize=8,
+                            color="gray")
+        ax.set_xticks(range(len(Q2_WDS)))
+        ax.set_xticklabels(["0", "1e-4", "1e-3"])
+        ax.set_yticks(range(len(Q2_LRS)))
+        ax.set_yticklabels([str(v) for v in Q2_LRS])
+        ax.set_xlabel("weight decay")
+        ax.set_ylabel("learning rate")
+        ax.set_title(f"batch size {bs}", fontsize=10)
+    ticks = [t for t in range(-int(lim), int(lim) + 1)]
+    cb = fig.colorbar(im, ax=list(axes[:2]), ticks=ticks, shrink=0.85, pad=0.02)
+    cb.ax.set_yticklabels([f"{2.0 ** t:g}" for t in ticks])
+    cb.set_label("ratio (log scale; red = color slowed shape learning)")
+    ax = axes[2]
+    for k, a in enumerate(ALPHAS):
+        r, seeds = alpha[a]
+        if np.isfinite(r):
+            ax.bar(k, r, color=cmap(norm(np.log2(r))), edgecolor="black", lw=0.6)
+            ax.text(k, r, f"{r:.2f}\n{len(seeds)} seed" + ("s" if len(seeds) != 1 else ""),
+                    ha="center", va="bottom", fontsize=9)
+        else:
+            ax.bar(k, 0, color="none", edgecolor="gray", ls="--")
+            ax.text(k, 0.05, "not run", ha="center", va="bottom", fontsize=9, color="gray")
+    ax.axhline(1, color="black", ls="--", lw=1)
+    ax.set_xticks(range(len(ALPHAS)))
+    ax.set_xticklabels([f"α = {a:g}" + (" (Ref)" if a == 1.0 else "") for a in ALPHAS])
+    top = max([r for r, _ in alpha.values() if np.isfinite(r)] + [1.0])
+    ax.set_ylim(0, top * 1.3)
+    ax.set_ylabel("ratio")
+    ax.set_title("initial weight scale α (Ref: lr 0.05, wd 5e-4, batch 128)", fontsize=10)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.suptitle("Q2: Do learning rate, weight decay and α (initial weight scale) change "
+                 "the slowdown?", fontsize=12)
+    fig.text(0.5, -0.03, RATIO_NOTE + "; same settings before and after the switch",
+             ha="center", fontsize=8, color="#444444")
+    return fig
+
+
+# Q3 -----------------------------------------------------------------------------------
+def switch_table(df: pd.DataFrame, target_frac: float = 0.9) -> pd.DataFrame:
+    """Switch runs on Ref (one setting changed for the shape phase), per change and pause N.
+
+    At each N, only seeds that have every run compared there (Ref fresh N = 0, unchanged at N,
+    each change at N) are used, all cut to 20 shape epochs. Fixed target = ``target_frac`` x
+    final shape accuracy of the Ref fresh mean curve; steps = first reach of a mean curve.
+    recovery % = 100 x (unchanged - steps) / (unchanged - Ref fresh). Own fresh = N = 0 with the
+    new setting, judged against its own target (the standard ratio); blank unless every seed
+    used has it. A pause with no finished change yet keeps its "unchanged" row.
+
+    Per-seed columns (the steadier read, since one mean curve moves a lot as seeds are added):
+    each seed's run against its own target, ``target_frac`` x that seed's Ref fresh final
+    accuracy; ``seed_steps`` lists them (seed order), with their mean and SD, and
+    ``seed_final_acc`` is the mean final shape accuracy."""
+    df = df if "setting" in df else _annotate(df)
+    fresh = {s: g for (s, _), g in _finished_runs(df, REFERENCE_SETTING, (0,)).items()}
+    rows = []
+    for n in SWITCH_NS:
+        groups = []
+        for name, suffix in SWITCH_CHANGES:
+            runs = {s: g for (s, _), g in
+                    _finished_runs(df, REFERENCE_SETTING + suffix, (n,)).items()}
+            if runs:
+                groups.append((name, suffix, runs))
+        if not groups:
+            continue
+        if groups[0][1] != "":
+            print(f"switch table: no finished unchanged run at N = {n}; skipped")
+            continue
+        seeds = set(fresh)
+        for _, _, runs in groups:
+            seeds &= set(runs)
+        seeds = sorted(seeds)
+        if not seeds:
+            print(f"switch table: no seed has every run at N = {n}; skipped")
+            continue
+        target = target_frac * _mean_curve([fresh[s] for s in seeds])[1][-1]
+        fresh_steps = _reach([fresh[s] for s in seeds], target)
+        unchanged = _reach([groups[0][2][s] for s in seeds], target)
+        for name, suffix, runs in groups:
+            curves = [runs[s] for s in seeds]
+            steps = _reach(curves, target)
+            gap = unchanged - fresh_steps
+            recovery = 100 * (unchanged - steps) / gap if gap and np.isfinite(gap) else np.nan
+            own = (fresh if not suffix else
+                   {s: g for (s, _), g in
+                    _finished_runs(df, REFERENCE_SETTING + suffix, (0,)).items()})
+            own_steps = own_ratio = np.nan
+            if all(s in own for s in seeds):
+                own_target = target_frac * _mean_curve([own[s] for s in seeds])[1][-1]
+                own_steps = _reach([own[s] for s in seeds], own_target)
+                if own_steps and np.isfinite(own_steps):
+                    own_ratio = _reach(curves, own_target) / own_steps
+            fresh_seed = np.mean([_first_reach(fresh[s]["phase_step"].to_numpy(),
+                                               fresh[s]["acc"].to_numpy(),
+                                               target_frac * fresh[s]["acc"].iloc[-1])
+                                  for s in seeds])
+            per_seed = np.array([_first_reach(runs[s]["phase_step"].to_numpy(),
+                                              runs[s]["acc"].to_numpy(),
+                                              target_frac * fresh[s]["acc"].iloc[-1])
+                                 for s in seeds], dtype=float)
+            rows.append({"change": name, "N": n, "seeds": _seeds_text(seeds),
+                         "steps_fixed": steps, "recovery_pct": recovery,
+                         "own_fresh_steps": own_steps, "ratio_vs_own_fresh": own_ratio,
+                         "target_acc": target, "ref_fresh_steps": fresh_steps,
+                         "unchanged_steps": unchanged,
+                         "seed_steps": " ".join(f"{v:.0f}" for v in per_seed),
+                         "seed_steps_mean": float(np.nanmean(per_seed)),
+                         "seed_steps_sd": (float(np.nanstd(per_seed, ddof=1))
+                                           if len(per_seed) > 1 else float("nan")),
+                         "seed_final_acc": float(np.mean([runs[s]["acc"].iloc[-1]
+                                                          for s in seeds])),
+                         "ref_fresh_seed_mean": float(fresh_seed)})
+    return pd.DataFrame(rows, columns=_SWITCH_COLUMNS)
+
+
+def plot_q3_switch(df: pd.DataFrame, out_dir: Path) -> Path | None:
+    """Recovery % and steps to the fixed target for each change at the switch, N = 4 and 16;
+    also writes ``switch_table.csv``."""
+    table = switch_table(df)
+    if not (table["change"] != "unchanged").any():
+        _skip("q3_switch.png", "no finished switch run (Ref with a Phase-2 override) at "
+              f"N = {' or '.join(map(str, SWITCH_NS))} with its controls")
+        return None
+    table.to_csv(Path(out_dir) / "switch_table.csv", index=False)
+    print(table.to_string(index=False))
+    return _save(_draw_q3(table), Path(out_dir) / "q3_switch.png")
+
+
+def _draw_q3(table: pd.DataFrame):
+    """A: steps to the target per seed (bar = mean, line = 1 SD, dots = seeds), every change
+    and both pauses, with the fresh-model level. B: final shape accuracy."""
+    t = table.set_index(["change", "N"])
+    names = [name for name, _ in SWITCH_CHANGES]
+    fig, (steps_ax, acc_ax) = plt.subplots(1, 2, figsize=(14, 4.8),
+                                           gridspec_kw={"width_ratios": [5, 3]})
+    width = 0.38
+    seeds = {n: t.xs(n, level="N")["seeds"].iloc[0] for n in SWITCH_NS
+             if n in t.index.get_level_values("N")}
+    for j, n in enumerate(SWITCH_NS):
+        label = f"pause at epoch {n}" + (f" (seeds {seeds[n]})" if n in seeds else "")
+        for i, name in enumerate(names):
+            x = i + (j - 0.5) * width
+            if (name, n) not in t.index:
+                steps_ax.text(x, 0, "not run", ha="center", va="bottom", fontsize=7,
+                              color="gray", rotation=90)
+                continue
+            row = t.loc[(name, n)]
+            m, sd = row["seed_steps_mean"], row["seed_steps_sd"]
+            steps_ax.bar(x, m, width, color=SWITCH_COLORS[n], edgecolor="black", lw=0.5,
+                         yerr=sd if np.isfinite(sd) else None, capsize=3,
+                         label=label if i == 0 else None)
+            pts = [float(v) for v in str(row["seed_steps"]).split() if v != "nan"]
+            steps_ax.scatter(np.full(len(pts), x) + np.linspace(-0.08, 0.08, len(pts)), pts,
+                             s=9, color="black", zorder=3)
+            steps_ax.text(x, m + (sd if np.isfinite(sd) else 0), f"{m:.0f}", ha="center",
+                          va="bottom", fontsize=8)
+            acc_ax.bar(x, 100 * row["seed_final_acc"], width, color=SWITCH_COLORS[n],
+                       edgecolor="black", lw=0.5, label=label if i == 0 else None)
+    ref = float(table["ref_fresh_seed_mean"].iloc[0]) if len(table) else float("nan")
+    if np.isfinite(ref):
+        steps_ax.axhline(ref, color="black", ls="--", lw=1,
+                         label=f"fresh model (no color phase): {ref:.0f}")
+    for ax in (steps_ax, acc_ax):
+        ax.set_xticks(range(len(names)))
+        ax.set_xticklabels(names)
+        ax.spines[["top", "right"]].set_visible(False)
+    hi = np.nanmax((t["seed_steps_mean"] + t["seed_steps_sd"].fillna(0)).to_numpy(dtype=float))
+    steps_ax.set_ylim(0, hi * 1.3)
+    steps_ax.set_ylabel("steps to 90% of the fresh model's final accuracy")
+    steps_ax.set_title("A. Steps to learn shape after the switch (lower = faster)", fontsize=10)
+    steps_ax.legend(fontsize=8, loc="upper left")
+    acc_ax.set_ylim(85, 100)
+    acc_ax.set_ylabel("final shape accuracy (%)")
+    acc_ax.set_title("B. Final shape accuracy after 20 epochs", fontsize=10)
+    fig.suptitle("Q3: Can changing a setting at the switch undo the slowdown? "
+                 "Does an earlier pause recover more?", fontsize=12)
+    fig.text(0.5, -0.04, "Ref color phase (lr 0.05, wd 5e-4, batch 128); one setting changed "
+             f"for the shape phase, {STANDARD_EPOCHS} shape epochs. Each seed is judged against "
+             "90% of its own fresh model's final shape accuracy.\nBar = mean over seeds, "
+             "line = ±1 SD, dots = single seeds. A change helps if its bar is clearly below "
+             "'unchanged' at the same pause.", ha="center", fontsize=8, color="#444444")
+    fig.tight_layout()
+    return fig
+
+
+# Q4 -----------------------------------------------------------------------------------
+def _color_setting(c: float) -> str:
+    return REFERENCE_SETTING if c == 1.0 else f"{REFERENCE}_color{c:.2f}_p1ep20"
+
+
+def _q4_data(df: pd.DataFrame) -> dict:
+    df = df if "setting" in df else _annotate(df)
+    return {c: pair_ratio(df, _color_setting(c)) for c in COLOR_STRENGTHS}
+
+
+def plot_q4_color_strength(df: pd.DataFrame, out_dir: Path) -> Path | None:
+    """Ratio (N = 16 vs N = 0 of the same color strength) vs color strength."""
+    data = _q4_data(df)
+    if all(np.isnan(r) for r, _ in data.values()):
+        _skip("q4_color_strength.png", "no color strength has both N = 0 and N = 16")
+        return None
+    return _save(_draw_q4(data), Path(out_dir) / "q4_color_strength.png")
+
+
+def _draw_q4(data: dict):
+    fig, ax = plt.subplots(figsize=(7, 4.6))
+    have = [c for c in COLOR_STRENGTHS if np.isfinite(data[c][0])]
+    ax.plot(have, [data[c][0] for c in have], "o-", color="#7b5ea7", ms=7)
+    for c in COLOR_STRENGTHS:
+        r, seeds = data[c]
+        if np.isfinite(r):
+            n_seeds = f"{len(seeds)} seed" + ("s" if len(seeds) != 1 else "")
+            # ratio 0: the colour-trained model is already at the target when the shape phase
+            # starts (it learned shape during the colour phase), so no steps are needed
+            label = (f"0: already learned\n({n_seeds})" if r == 0
+                     else f"{r:.2f} ({n_seeds})")
+            ax.annotate(label,
+                        (c, r), textcoords="offset points", xytext=(0, 8), ha="center",
+                        fontsize=9)
+        else:
+            ax.text(c, 0.05, "not run", ha="center", va="bottom", fontsize=9, color="gray",
+                    transform=ax.get_xaxis_transform())
+    ax.axhline(1, color="black", ls="--", lw=1, label="no slowdown")
+    ax.set_xticks(list(COLOR_STRENGTHS))
+    ax.set_xticklabels([f"{c:g}" + ("\n(Ref)" if c == 1.0 else "") for c in COLOR_STRENGTHS])
+    ax.set_xlim(0.1, 1.1)
+    ax.set_ylim(0, max([data[c][0] for c in have] + [1.0]) * 1.3)
+    ax.set_xlabel("color strength: share of color-phase images whose color gives the label")
+    ax.set_ylabel(f"ratio (N = {SWEEP_N} vs N = 0)")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="upper left")
+    fig.suptitle("Q4: Does a weaker color cue slow shape learning less?", fontsize=12)
+    fig.text(0.5, -0.06, "Color strength 1.0 is Ref: 16 color epochs. 0.25–0.75: color "
+             "phases of 20 epochs, branched at epoch 16. 0 = shape already learned at the switch.\nEach ratio uses the N = 0 of "
+             f"its own color strength; {STANDARD_EPOCHS} shape epochs, shape test on random "
+             "colors.", ha="center", fontsize=8, color="#444444")
+    fig.tight_layout()
+    return fig
+
+
+def question_figures(df: pd.DataFrame, fig_dir: Path) -> list[Path]:
+    """The four question figures that have data (see doc/experiment-design.md)."""
+    out = []
+    for fn in (plot_q1_main_effect, plot_q2_settings, plot_q3_switch, plot_q4_color_strength):
+        path = fn(df, fig_dir)
+        if path is not None:
+            print(path)
+            out.append(path)
+    return out
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Plot training curves and the plasticity table.")
     ap.add_argument("--root", required=True, type=Path)
@@ -805,6 +1258,7 @@ def main(argv=None) -> None:
     df = df.replace([np.inf, -np.inf], np.nan)
     if baseline_runs(df):
         print(plot_baseline(df, fig_dir / "baseline.png"))
+    question_figures(df, fig_dir)
     df = comparable(main_setting(df))
     if not (df["phase"] == "phase2").any():
         print("no Phase-2 runs of the reference setting: switch figures skipped")

@@ -108,7 +108,8 @@ def _data_recipe(cfg: RunConfig, plan: _Plan, test_names: list[str]) -> dict:
 
 
 def _phase1_file(cfg: RunConfig, step: int) -> Path:
-    p1 = replace(cfg, experiment="cmnist_phase1", branch_n=None)
+    p1 = replace(cfg, experiment="cmnist_phase1", branch_n=None,
+                 phase2_lr=None, phase2_weight_decay=None)
     return run_dirs(p1)["ckpt"] / f"step_{step:09d}.pt"
 
 
@@ -216,8 +217,12 @@ def _train(cfg: RunConfig, raw: dict | None, device: str | None) -> Path:
     model.to(device).train()
     init_state = {k: v.detach().clone().to(device)
                   for k, v in (init_state or model.state_dict()).items()}
-    optimizer = torch.optim.SGD(model.parameters(), lr=cfg.lr, momentum=cfg.momentum,
-                                weight_decay=cfg.weight_decay)
+    opt_lr, opt_wd = cfg.phase2_optim()  # lr / weight_decay unless a Phase-2 override is set
+    if (opt_lr, opt_wd) != (cfg.lr, cfg.weight_decay):
+        log(f"intervention at the switch: lr {cfg.lr} -> {opt_lr}, "
+            f"weight_decay {cfg.weight_decay} -> {opt_wd}")
+    optimizer = torch.optim.SGD(model.parameters(), lr=opt_lr, momentum=cfg.momentum,
+                                weight_decay=opt_wd)
     scaler = torch.amp.GradScaler("cuda") if use_amp else None
     color_gen = torch.Generator().manual_seed(cfg.seed)
 
@@ -279,7 +284,7 @@ def _train(cfg: RunConfig, raw: dict | None, device: str | None) -> Path:
                 "run_id": rid, "experiment": cfg.experiment, "phase": plan.phase,
                 "global_step": gs, "phase_step": ps, "epoch": epoch, "test_set": name,
                 "loss": r["loss"], "acc": r["acc"], "acc_color_label": r["acc_color_label"],
-                "lr": cfg.lr, "train_loss_avg": train_loss, "weight_norm": wn,
+                "lr": opt_lr, "train_loss_avg": train_loss, "weight_norm": wn,
                 "dist_from_init": dist, "wall_time_s": wt,
             } for name, r in res.items()])
             accs = " ".join(f"{name} {r['acc']:.4f}" for name, r in res.items())

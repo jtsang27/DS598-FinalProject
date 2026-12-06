@@ -22,6 +22,10 @@ class RunConfig:
     durations: list[int] = field(default_factory=lambda: [0, 1, 2, 4, 8, 16])
     phase2_epochs: int = 20
     branch_n: int | None = None  # phase 2 only
+    # Intervention at the switch: Phase 2 uses these instead of lr / weight_decay. Phase 1 (and
+    # the checkpoint a Phase-2 run branches from) is still found with lr / weight_decay.
+    phase2_lr: float | None = None
+    phase2_weight_decay: float | None = None
     color_corr: float = 1.0
     batch_norm: bool = True
     eval_size: int = 10000
@@ -40,6 +44,17 @@ class RunConfig:
             setattr(self, name, int(getattr(self, name)))
         if self.branch_n is not None:
             self.branch_n = int(self.branch_n)
+        for name in ("phase2_lr", "phase2_weight_decay"):
+            if getattr(self, name) is not None:
+                if self.experiment != "cmnist_phase2":
+                    raise ValueError(f"{name} applies to cmnist_phase2 only")
+                setattr(self, name, float(getattr(self, name)))
+
+    def phase2_optim(self) -> tuple[float, float]:
+        """(lr, weight_decay) the optimizer of this run uses."""
+        lr = self.lr if self.phase2_lr is None else self.phase2_lr
+        wd = self.weight_decay if self.phase2_weight_decay is None else self.phase2_weight_decay
+        return lr, wd
 
 
 def load_config(path: str, overrides: dict) -> RunConfig:
@@ -66,14 +81,19 @@ def run_id(cfg: RunConfig) -> str:
         rid += "_nobn"
     if cfg.experiment.startswith("cmnist") and cfg.phase1_epochs != DEFAULT_PHASE1_EPOCHS:
         rid += f"_p1ep{cfg.phase1_epochs}"
+    if cfg.phase2_lr is not None:
+        rid += f"_p2lr{cfg.phase2_lr}"
+    if cfg.phase2_weight_decay is not None:
+        rid += f"_p2wd{cfg.phase2_weight_decay}"
     if cfg.experiment == "cmnist_phase2":
-        rid += f"_N{cfg.branch_n}ep"
+        rid += f"_N{cfg.branch_n}ep"  # stays last: plot.py strips it to find the setting
     return rid
 
 
 def phase1_run_id(cfg: RunConfig) -> str:
     """Run id of the Phase-1 run whose checkpoints a Phase-2 run branches from."""
-    return run_id(replace(cfg, experiment="cmnist_phase1", branch_n=None))
+    return run_id(replace(cfg, experiment="cmnist_phase1", branch_n=None,
+                          phase2_lr=None, phase2_weight_decay=None))
 
 
 def run_dirs(cfg: RunConfig) -> dict[str, Path]:
