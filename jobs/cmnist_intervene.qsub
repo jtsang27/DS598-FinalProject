@@ -1,0 +1,43 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_int
+# Pause-and-switch intervention: branch Phase 2 from the existing Phase-1 checkpoints at
+# N = 0 and N = 16, with a new learning rate and/or weight decay from the switch onward.
+# Phase 1 is not retrained. One seed per submission, e.g.
+#   qsub -v SEED=0,P2LR=0.1 jobs/cmnist_intervene.qsub
+#   qsub -v SEED=0,P2WD=5e-3 jobs/cmnist_intervene.qsub
+# Controls are the existing Phase-2 runs (same setting, no override).
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 002
+export OMP_NUM_THREADS=4
+nvidia-smi -L
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+
+SEED=${SEED:-0}
+EPOCHS=${EPOCHS:-20}
+OVERRIDE=()
+[ -n "${P2LR:-}" ] && OVERRIDE+=(--phase2-lr "$P2LR")
+[ -n "${P2WD:-}" ] && OVERRIDE+=(--phase2-weight-decay "$P2WD")
+if [ "${#OVERRIDE[@]}" -eq 0 ]; then echo "set P2LR and/or P2WD" >&2; exit 2; fi
+source jobs/wait_all.sh
+pids=()
+i=0
+for n in 0 16; do
+  CUDA_VISIBLE_DEVICES=${GPUS[$i]} python -m plasticity.train --config configs/cmnist_phase2.json \
+      --seed "$SEED" --branch-n "$n" --save-schedule sparse --num-workers 3 \
+      --phase2-epochs "$EPOCHS" "${OVERRIDE[@]}" &
+  pids+=($!)
+  i=$((i + 1))
+done
+wait_all
