@@ -1112,9 +1112,12 @@ def _draw_q3(table: pd.DataFrame):
     names = [name for name, _ in SWITCH_CHANGES]
     bars(steps_ax, names, "steps_fixed", lambda v: f"{v:.0f}")
     fresh = {n: t.xs(n, level="N")["ref_fresh_steps"].iloc[0] for n in seeds}
+    drawn = set()  # one Ref fresh line per distinct value (both pauses share it when seeds match)
     for n in seeds:
-        steps_ax.axhline(fresh[n], color="black", ls="--" if n == SWITCH_NS[-1] else ":",
-                         lw=1, label=f"Ref fresh, N = 0 (seeds {seeds[n]}): {fresh[n]:.0f}")
+        if round(fresh[n]) not in drawn:
+            drawn.add(round(fresh[n]))
+            steps_ax.axhline(fresh[n], color="black", ls="--" if n == SWITCH_NS[-1] else ":",
+                             lw=1, label=f"Ref fresh, N = 0 (seeds {seeds[n]}): {fresh[n]:.0f}")
         unch = t.xs(n, level="N")["unchanged_steps"].iloc[0]
         steps_ax.axhline(unch, color=SWITCH_COLORS[n], ls="--", lw=1,
                          label=f"unchanged, pause at epoch {n}: {unch:.0f}")
@@ -1163,7 +1166,12 @@ def _draw_q4(data: dict):
     for c in COLOR_STRENGTHS:
         r, seeds = data[c]
         if np.isfinite(r):
-            ax.annotate(f"{r:.2f} ({len(seeds)} seed" + ("s)" if len(seeds) != 1 else ")"),
+            n_seeds = f"{len(seeds)} seed" + ("s" if len(seeds) != 1 else "")
+            # ratio 0: the colour-trained model is already at the target when the shape phase
+            # starts (it learned shape during the colour phase), so no steps are needed
+            label = (f"0: shape already learned\nat the switch ({n_seeds})" if r == 0
+                     else f"{r:.2f} ({n_seeds})")
+            ax.annotate(label,
                         (c, r), textcoords="offset points", xytext=(0, 8), ha="center",
                         fontsize=9)
         else:
