@@ -1176,7 +1176,7 @@ def _draw_q4(data: dict):
             n_seeds = f"{len(seeds)} seed" + ("s" if len(seeds) != 1 else "")
             # ratio 0: the colour-trained model is already at the target when the shape phase
             # starts (it learned shape during the colour phase), so no steps are needed
-            label = (f"0: shape already learned\nat the switch ({n_seeds})" if r == 0
+            label = (f"0: already learned\n({n_seeds})" if r == 0
                      else f"{r:.2f} ({n_seeds})")
             ax.annotate(label,
                         (c, r), textcoords="offset points", xytext=(0, 8), ha="center",
@@ -1195,7 +1195,7 @@ def _draw_q4(data: dict):
     ax.legend(fontsize=8, loc="upper left")
     fig.suptitle("Q4: Does a weaker color cue slow shape learning less?", fontsize=12)
     fig.text(0.5, -0.06, "Color strength 1.0 is Ref: 16 color epochs. 0.25–0.75: color "
-             "phases of 20 epochs (p1ep20), branched at epoch 16.\nEach ratio uses the N = 0 of "
+             "phases of 20 epochs, branched at epoch 16. 0 = shape already learned at the switch.\nEach ratio uses the N = 0 of "
              f"its own color strength; {STANDARD_EPOCHS} shape epochs, shape test on random "
              "colors.", ha="center", fontsize=8, color="#444444")
     fig.tight_layout()
