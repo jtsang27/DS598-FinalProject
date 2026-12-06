@@ -1,82 +1,123 @@
-# Plasticity table: all results on the SCC (5 Dec 2026)
+# Results: does learning color first slow shape learning? (6 Dec 2026)
 
-Pulled from `/projectnb/ds598ns/projects/Team2project/logs/cmnist` on 5 Dec 2026, 18:10.
-What the settings mean: [settings-results.md](settings-results.md).
+All runs finished. Follows the 4 steps in [experiment-design.md](experiment-design.md).
+Pulled from `/projectnb/ds598ns/projects/Team2project/logs/cmnist` on 6 Dec 2026.
 
-## How to read it
+## Short answer
 
-- **Ratio** = steps to reach 90% of the fresh model's final shape accuracy, color-trained (16 color epochs) ÷ fresh.
-- **Above 1:** color training slowed shape learning. **Below 1:** it helped.
-- All measured after **20 shape epochs**.
+| Step | Question | Answer |
+|---|---|---|
+| 1 | Does color first slow shape learning? | **Yes, about 3× slower.** Every seed is slowed. |
+| 2 | Do the settings change it? | **Yes. Learning rate matters most.** Low lr: color even helps. High lr: 2–3.5× slower. Bigger starting weights (α = 2) and no batch norm make it worse. |
+| 3 | Can changing a setting at the switch undo it? | **No.** None of the 4 changes makes shape learning faster. |
+| 4 | Does a weaker color cue slow it less? | **Yes, completely.** With a weaker cue the model learns shape during the color phase, so there's nothing left to slow down. |
 
-## 1. Settings rows (same settings before and after the switch)
+## How to read the numbers
 
-All 18 batch-norm rows are done (1 seed each; Ref: 5 seeds). Rows 19–21 (batch norm off) are not run yet.
+- **Phase 1 (color):** colored digits, where color gives away the label. **Phase 2 (shape):** random colors, so only shape works. 20 shape epochs.
+- **Steps** = how fast the model reaches 90% of a fresh model's final shape accuracy.
+- **Ratio** = steps for the color-trained model ÷ steps for a fresh model. **Above 1:** color slowed shape learning. **Below 1:** it helped.
+- Every model ends at about 99% shape accuracy. Color makes it **slower**, not worse.
 
-| Row | lr | wd | Batch | Fresh steps | Color-trained steps | **Ratio** |
+## Step 1. Main effect
+
+Ref settings: lr 0.05, weight decay 5e-4, batch 128. 5 seeds.
+
+| Color epochs before the switch | 0 (fresh) | 1 | 2 | 4 | 8 | 16 |
 |---|---|---|---|---|---|---|
-| Ref | 0.05 | 5e-4 | 128 | 58 | 172 | **2.96** (5 seeds) |
-| 01 | 0.001 | 0 | 64 | 350 | 177 | 0.51 |
-| 02 | 0.001 | 0 | 256 | 315 | 185 | 0.59 |
-| 03 | 0.001 | 1e-4 | 64 | 347 | 181 | 0.52 |
-| 04 | 0.001 | 1e-4 | 256 | 315 | 184 | 0.58 |
-| 05 | 0.001 | 1e-3 | 64 | 350 | 170 | 0.49 |
-| 06 | 0.001 | 1e-3 | 256 | 317 | 179 | 0.56 |
-| 07 | 0.01 | 0 | 64 | 77 | 62 | 0.82 |
-| 08 | 0.01 | 0 | 256 | 61 | 50 | 0.81 |
-| 09 | 0.01 | 1e-4 | 64 | 77 | 64 | 0.83 |
-| 10 | 0.01 | 1e-4 | 256 | 63 | 49 | 0.78 |
-| 11 | 0.01 | 1e-3 | 64 | 71 | 141 | **1.99** |
-| 12 | 0.01 | 1e-3 | 256 | 62 | 56 | 0.91 |
-| 13 | 0.1 | 0 | 64 | 138 | 541 | **3.92** |
-| 14 | 0.1 | 0 | 256 | 51 | 113 | **2.23** |
-| 15 | 0.1 | 1e-4 | 64 | 180 | 125 | 0.69 |
-| 16 | 0.1 | 1e-4 | 256 | 47 | 104 | **2.23** |
-| 17 | 0.1 | 1e-3 | 64 | 121 | 263 | **2.16** |
-| 18 | 0.1 | 1e-3 | 256 | 45 | 175 | **3.91** |
+| Steps to learn shape | 58 | 95 | 98 | 88 | 75 | 172 |
+| **Ratio** | 1 | 1.62 | 1.68 | 1.50 | 1.28 | **2.96** |
 
-Same table as a grid (ratio):
+- Slowed in all 5 seeds (2.1 to 3.1 at 16 color epochs).
+- More color training → more slowdown. The big jump is between 8 and 16 epochs.
+
+![Q1](../results/cmnist/q1_main_effect.png)
+
+## Step 2. Settings (same settings before and after the switch)
+
+**Learning rate × weight decay** (ratio; batch 64 / batch 256). Bold = 3 seeds, the rest 1 seed.
 
 | lr ↓ / wd → | 0 | 1e-4 | 1e-3 |
 |---|---|---|---|
-| **0.001** (batch 64 / 256) | 0.51 / 0.59 | 0.52 / 0.58 | 0.49 / 0.56 |
-| **0.01** (batch 64 / 256) | 0.82 / 0.81 | 0.83 / 0.78 | **1.99** / 0.91 |
-| **0.1** (batch 64 / 256) | **3.92** / **2.23** | 0.69 / **2.23** | **2.16** / **3.91** |
+| **0.001** | 0.51 / 0.59 | 0.52 / 0.58 | **0.48** / 0.56 |
+| **0.01** | 0.82 / 0.81 | 0.83 / 0.78 | **2.12** / 0.91 |
+| **0.1** | **2.69** / 2.23 | 0.69 / 2.23 | 2.16 / **3.51** |
 
-![Shape test after the switch, all 18 rows + Ref](../results/cmnist/sweep_shape.png)
+**Initial weight size α** (Ref settings, 3 seeds each):
 
-**What's new since the last update (rows 02, 07, 08, 13, 14 from Sophie):**
-- Learning rate is still the main driver: 0.001 → about 0.5, 0.01 → about 0.8, 0.1 → mostly 2–4.
-- **Weight decay pattern is weaker now.** Weight decay 0 at lr 0.1, batch 64 (row 13) gives 3.92, the biggest slowdown. So "more weight decay → more slowdown" no longer holds in every pair. Row 15 (0.69) is still the odd one.
+| α | 0.5 | 1 (Ref) | 2 |
+|---|---|---|---|
+| Ratio | 3.15 | 2.96 | **4.04** |
 
-## 2. Switch runs (pause and change a setting)
+**Batch norm off** (lr × wd 1e-4, batch 64, 1 seed), compared with the same row with batch norm on:
 
-- Color phase: Ref (lr 0.05, wd 5e-4, batch 128, 16 epochs). At the switch, **one** setting changes for the shape phase.
-- **Only seeds 0 and 1 are finished.** Seed 2 is running; seeds 3 and 4 haven't started. Treat these as early numbers.
-- Two ways to score it:
-  - **vs own fresh:** fresh model trained with the *new* setting (the standard ratio).
-  - **vs Ref fresh:** same fixed target for every run (89.1% shape accuracy; a fresh Ref model needs 46 steps). **Recovery** = how much of the gap between "unchanged" (176 steps) and fresh (46 steps) the change closes.
+| lr | Batch norm on | Batch norm off |
+|---|---|---|
+| 0.001 | 0.52 | **1.53** |
+| 0.01 | 0.83 | 0.98 |
+| 0.1 | 0.69 | training blew up in the color phase (no result) |
 
-| Change at the switch | Fresh steps (new setting) | Color-trained steps | **Ratio vs own fresh** (seed 0 / 1) | Steps to fixed target | **Ratio vs Ref fresh** | **Recovery** |
-|---|---|---|---|---|---|---|
-| Unchanged (control) | 46 | 176 | 3.81 (3.08 / 2.49) | 176 | 3.81 | 0% |
-| lr 0.05 → **0.1** | 185 | 144 | **0.78** (1.02 / 0.91) | 173 | 3.75 | **2%** |
-| wd 5e-4 → **5e-3** | 42 | 201 | 4.77 (2.91 / 4.39) | 204 | 4.42 | **−22%** (worse) |
+What it shows:
+- **Learning rate is the main driver.** lr 0.001 → color helps (about 0.5). lr 0.01 → small help (about 0.8). lr 0.1 → slowed (2–3.5).
+- **Weight decay has no clear pattern.** Two odd cells: lr 0.01 / wd 1e-3 / batch 64 (2.12) and lr 0.1 / wd 1e-4 / batch 64 (0.69).
+- **Bigger starting weights slow it more** (α = 2: 4.04). Smaller ones (α = 0.5) are about the same as Ref.
+- **Without batch norm, color slows shape even at a low learning rate** (1.53 vs 0.52).
 
-**What it shows so far:**
-- **Raising lr to 0.1 at the switch does not really help.** The color-trained model is about as slow as before (173 vs 176 steps). Its ratio looks good (0.78) only because a *fresh* model at lr 0.1 is much slower (185 steps).
-- **10× weight decay at the switch makes it worse:** slower (204 steps) and lower final accuracy (about 94–95%).
-- So the choice of baseline matters: always report both columns.
+![Q2](../results/cmnist/q2_settings.png)
+
+## Step 3. Fix at the switch
+
+- Start from the Ref color model and pause at epoch 4 or 16.
+- Change **one** setting for the shape phase only. 5 seeds per bar.
+- A fresh model needs **53 steps**. A change helps only if it is clearly faster than "unchanged" at the same pause.
+
+| Change at the switch | Steps, pause at epoch 4 | Steps, pause at epoch 16 | Final shape accuracy | Verdict |
+|---|---|---|---|---|
+| Unchanged (control) | 76 ± 16 | 127 ± 17 | 99.0% | – |
+| lr 0.05 → 0.1 | 67 ± 14 | 133 ± 35 | 98.7% | No real help (within the noise) |
+| wd 5e-4 → 5e-3 | 76 ± 14 | 151 ± 37 | **91–93%** | Worse: slower and lower accuracy |
+| lr 0.05 → 0.01 | **140 ± 43** | 134 ± 40 | 99.3% | Worse when the pause is early |
+| wd 5e-4 → 0 | 76 ± 15 | 129 ± 18 | 99.4% | No effect at all |
+
+(Mean ± spread over 5 seeds. Each seed is scored against its own fresh model.)
+
+What it shows:
+- **No change at the switch undoes the slowdown.** None is clearly faster than "unchanged" (lr → 0.1 at epoch 4 is 67 vs 76, well within the spread).
+- **Weight decay isn't the cause.** Turning it off gives exactly the same speed.
+- **Pausing earlier helps, but only because there's less slowdown to begin with** (76 vs 127 steps). The changes don't work better early.
+- **Careful with lr → 0.1:** its standard ratio looks good (1.19) only because a *fresh* model at lr 0.1 is slow (142 steps). In real steps it isn't faster.
+
+![Q3](../results/cmnist/q3_switch.png)
+
+## Step 4. Color strength
+
+Color strength = share of color-phase images whose color gives the label. 2 seeds each (Ref: 5).
+
+| Color strength | 0.25 | 0.50 | 0.75 | 1.0 (Ref) |
+|---|---|---|---|---|
+| Ratio | 0 | 0 | 0 | **2.96** |
+| Shape accuracy at the switch | 99% | 99% | 99% | about 10% (chance) |
+
+- **0 means the shape was already learned at the switch.** When color only sometimes gives the answer, the model has to learn shape during the color phase.
+- So the slowdown only happens when color is a **perfect** shortcut.
+
+![Q4](../results/cmnist/q4_color_strength.png)
+
+## Extra checks
+
+- **20 vs 40 shape epochs:** the 40-epoch runs (Ref; lr → 0.1 and wd → 5e-3 at the switch, 5 seeds; row 01) give the **same** ratios as 20 epochs. The slowdown happens in the first 1–3 epochs, so 40 epochs aren't needed.
+- **Seeds:** Steps 1 and 3 have 5 seeds; Step 2 has 1 seed per cell (3 for the key cells and α); Step 4 has 2 seeds. Step 3 needs all 5 because the changes are small next to the seed noise.
 
 ## Be careful
 
-- Settings rows: 1 seed each. Ref varies from 2.1 to 3.1 across seeds.
-- Switch runs: 2 seeds only. "Unchanged" is 3.81 here but 2.96 with all 5 seeds (seeds 0–1 happen to be slower). The 2-seed ratio comes from the mean curve, so it isn't the average of the per-seed numbers.
-- Jonathan's color-correlation runs (color 0.25 / 0.50 / 0.75) have a color phase only, so they have no ratio yet.
+- Step 2 cells with 1 seed: Ref alone varies from 2.1 to 3.1 across seeds, so don't read gaps smaller than about 1.
+- Step 3: an earlier version used one mean curve for all seeds ("recovery %"). It moved a lot as seeds were added (lr → 0.01 went from −3% to +41%), so this table uses per-seed numbers instead.
+- Batch norm off: 1 seed only.
 
 ## Files
 
-- `results/cmnist/sweep_table_20ep.csv`: settings rows.
-- `results/cmnist/intervention_table_20ep.csv`: switch runs.
-- `results/cmnist/sweep_shape.png`, `sweep_loss.png`: all 18 rows.
+- `results/cmnist/q1_main_effect.png` … `q4_color_strength.png`: one figure per step.
+- `results/cmnist/plasticity_table_20ep.csv`: Step 1 (ratio by color epochs).
+- `results/cmnist/sweep_table_20ep.csv`: Step 2 (all 21 settings rows).
+- `results/cmnist/switch_table_20ep.csv`: Step 3 (with per-seed steps).
 - `results/cmnist/metrics/`: raw metrics for every run.
