@@ -778,7 +778,9 @@ SWITCH_NS = (4, 16)
 SWITCH_COLORS = {4: "#e3953b", 16: "#7b5ea7"}
 COLOR_STRENGTHS = (0.25, 0.5, 0.75, 1.0)
 _SWITCH_COLUMNS = ["change", "N", "seeds", "steps_fixed", "recovery_pct", "own_fresh_steps",
-                   "ratio_vs_own_fresh", "target_acc", "ref_fresh_steps", "unchanged_steps"]
+                   "ratio_vs_own_fresh", "target_acc", "ref_fresh_steps", "unchanged_steps",
+                   "seed_steps", "seed_steps_mean", "seed_steps_sd", "seed_final_acc",
+                   "ref_fresh_seed_mean"]
 
 
 def _seed_of(run_id: str) -> int:
@@ -1007,7 +1009,12 @@ def switch_table(df: pd.DataFrame, target_frac: float = 0.9) -> pd.DataFrame:
     final shape accuracy of the Ref fresh mean curve; steps = first reach of a mean curve.
     recovery % = 100 x (unchanged - steps) / (unchanged - Ref fresh). Own fresh = N = 0 with the
     new setting, judged against its own target (the standard ratio); blank unless every seed
-    used has it. A pause with no finished change yet keeps its "unchanged" row."""
+    used has it. A pause with no finished change yet keeps its "unchanged" row.
+
+    Per-seed columns (the steadier read, since one mean curve moves a lot as seeds are added):
+    each seed's run against its own target, ``target_frac`` x that seed's Ref fresh final
+    accuracy; ``seed_steps`` lists them (seed order), with their mean and SD, and
+    ``seed_final_acc`` is the mean final shape accuracy."""
     df = df if "setting" in df else _annotate(df)
     fresh = {s: g for (s, _), g in _finished_runs(df, REFERENCE_SETTING, (0,)).items()}
     rows = []
@@ -1047,11 +1054,26 @@ def switch_table(df: pd.DataFrame, target_frac: float = 0.9) -> pd.DataFrame:
                 own_steps = _reach([own[s] for s in seeds], own_target)
                 if own_steps and np.isfinite(own_steps):
                     own_ratio = _reach(curves, own_target) / own_steps
+            fresh_seed = np.mean([_first_reach(fresh[s]["phase_step"].to_numpy(),
+                                               fresh[s]["acc"].to_numpy(),
+                                               target_frac * fresh[s]["acc"].iloc[-1])
+                                  for s in seeds])
+            per_seed = np.array([_first_reach(runs[s]["phase_step"].to_numpy(),
+                                              runs[s]["acc"].to_numpy(),
+                                              target_frac * fresh[s]["acc"].iloc[-1])
+                                 for s in seeds], dtype=float)
             rows.append({"change": name, "N": n, "seeds": _seeds_text(seeds),
                          "steps_fixed": steps, "recovery_pct": recovery,
                          "own_fresh_steps": own_steps, "ratio_vs_own_fresh": own_ratio,
                          "target_acc": target, "ref_fresh_steps": fresh_steps,
-                         "unchanged_steps": unchanged})
+                         "unchanged_steps": unchanged,
+                         "seed_steps": " ".join(f"{v:.0f}" for v in per_seed),
+                         "seed_steps_mean": float(np.nanmean(per_seed)),
+                         "seed_steps_sd": (float(np.nanstd(per_seed, ddof=1))
+                                           if len(per_seed) > 1 else float("nan")),
+                         "seed_final_acc": float(np.mean([runs[s]["acc"].iloc[-1]
+                                                          for s in seeds])),
+                         "ref_fresh_seed_mean": float(fresh_seed)})
     return pd.DataFrame(rows, columns=_SWITCH_COLUMNS)
 
 
@@ -1069,73 +1091,58 @@ def plot_q3_switch(df: pd.DataFrame, out_dir: Path) -> Path | None:
 
 
 def _draw_q3(table: pd.DataFrame):
+    """A: steps to the target per seed (bar = mean, line = 1 SD, dots = seeds), every change
+    and both pauses, with the fresh-model level. B: final shape accuracy."""
     t = table.set_index(["change", "N"])
-    fig, (rec_ax, steps_ax) = plt.subplots(1, 2, figsize=(14, 4.8),
-                                           gridspec_kw={"width_ratios": [4, 5]})
+    names = [name for name, _ in SWITCH_CHANGES]
+    fig, (steps_ax, acc_ax) = plt.subplots(1, 2, figsize=(14, 4.8),
+                                           gridspec_kw={"width_ratios": [5, 3]})
     width = 0.38
     seeds = {n: t.xs(n, level="N")["seeds"].iloc[0] for n in SWITCH_NS
              if n in t.index.get_level_values("N")}
-
-    def bars(ax, names, col, fmt):
-        for j, n in enumerate(SWITCH_NS):
-            label = f"pause at epoch {n}" + (f" (seeds {seeds[n]})" if n in seeds else "")
-            for i, name in enumerate(names):
-                x = i + (j - 0.5) * width
-                v = t.loc[(name, n), col] if (name, n) in t.index else np.nan
-                ok = np.isfinite(v)
-                ax.bar(x, v if ok else 0, width, color=SWITCH_COLORS[n], edgecolor="black",
-                       lw=0.5, label=label if i == 0 else None)
-                if ok:
-                    ax.text(x, v, fmt(v), ha="center", va="bottom" if v >= 0 else "top",
-                            fontsize=8)
-                else:
-                    ax.text(x, 0, "not run", ha="center", va="bottom", fontsize=7,
-                            color="gray", rotation=90)
+    for j, n in enumerate(SWITCH_NS):
+        label = f"pause at epoch {n}" + (f" (seeds {seeds[n]})" if n in seeds else "")
+        for i, name in enumerate(names):
+            x = i + (j - 0.5) * width
+            if (name, n) not in t.index:
+                steps_ax.text(x, 0, "not run", ha="center", va="bottom", fontsize=7,
+                              color="gray", rotation=90)
+                continue
+            row = t.loc[(name, n)]
+            m, sd = row["seed_steps_mean"], row["seed_steps_sd"]
+            steps_ax.bar(x, m, width, color=SWITCH_COLORS[n], edgecolor="black", lw=0.5,
+                         yerr=sd if np.isfinite(sd) else None, capsize=3,
+                         label=label if i == 0 else None)
+            pts = [float(v) for v in str(row["seed_steps"]).split() if v != "nan"]
+            steps_ax.scatter(np.full(len(pts), x) + np.linspace(-0.08, 0.08, len(pts)), pts,
+                             s=9, color="black", zorder=3)
+            steps_ax.text(x, m + (sd if np.isfinite(sd) else 0), f"{m:.0f}", ha="center",
+                          va="bottom", fontsize=8)
+            acc_ax.bar(x, 100 * row["seed_final_acc"], width, color=SWITCH_COLORS[n],
+                       edgecolor="black", lw=0.5, label=label if i == 0 else None)
+    ref = float(table["ref_fresh_seed_mean"].iloc[0]) if len(table) else float("nan")
+    if np.isfinite(ref):
+        steps_ax.axhline(ref, color="black", ls="--", lw=1,
+                         label=f"fresh model (no color phase): {ref:.0f}")
+    for ax in (steps_ax, acc_ax):
         ax.set_xticks(range(len(names)))
         ax.set_xticklabels(names)
         ax.spines[["top", "right"]].set_visible(False)
-
-    changes = [name for name, suffix in SWITCH_CHANGES if suffix]
-    bars(rec_ax, changes, "recovery_pct", lambda v: f"{v:.0f}%")
-    rec_ax.axhline(0, color="black", lw=1)
-    rec_ax.axhline(100, color="gray", ls="--", lw=1)
-    rec_ax.text(len(changes) - 0.5, 100, "as fast as a fresh model", ha="right", va="bottom",
-                fontsize=8, color="gray")
-    vals = t["recovery_pct"].to_numpy(dtype=float)
-    vals = vals[np.isfinite(vals)]
-    rec_ax.set_ylim(min(-20, vals.min() * 1.2 if len(vals) else 0),
-                    max(115, vals.max() * 1.15 if len(vals) else 0))
-    rec_ax.set_ylabel("recovery (%)")
-    rec_ax.set_title("A. Recovery: share of the slowdown undone", fontsize=10)
-    rec_ax.legend(fontsize=8, loc="upper left")
-
-    names = [name for name, _ in SWITCH_CHANGES]
-    bars(steps_ax, names, "steps_fixed", lambda v: f"{v:.0f}")
-    fresh = {n: t.xs(n, level="N")["ref_fresh_steps"].iloc[0] for n in seeds}
-    drawn = set()  # one Ref fresh line per distinct value (both pauses share it when seeds match)
-    for n in seeds:
-        if round(fresh[n]) not in drawn:
-            drawn.add(round(fresh[n]))
-            steps_ax.axhline(fresh[n], color="black", ls="--" if n == SWITCH_NS[-1] else ":",
-                             lw=1, label=f"Ref fresh, N = 0 (seeds {seeds[n]}): {fresh[n]:.0f}")
-        unch = t.xs(n, level="N")["unchanged_steps"].iloc[0]
-        steps_ax.axhline(unch, color=SWITCH_COLORS[n], ls="--", lw=1,
-                         label=f"unchanged, pause at epoch {n}: {unch:.0f}")
-    steps_ax.set_ylabel("steps to the fixed target")
-    steps_ax.set_title("B. Steps to the fixed target after the switch", fontsize=10)
-    steps_ax.legend(fontsize=7, loc="upper left")
-    hi = np.nanmax(t["steps_fixed"].to_numpy(dtype=float)) if len(t) else 1
-    steps_ax.set_ylim(0, hi * 1.45)
+    hi = np.nanmax((t["seed_steps_mean"] + t["seed_steps_sd"].fillna(0)).to_numpy(dtype=float))
+    steps_ax.set_ylim(0, hi * 1.3)
+    steps_ax.set_ylabel("steps to 90% of the fresh model's final accuracy")
+    steps_ax.set_title("A. Steps to learn shape after the switch (lower = faster)", fontsize=10)
+    steps_ax.legend(fontsize=8, loc="upper left")
+    acc_ax.set_ylim(85, 100)
+    acc_ax.set_ylabel("final shape accuracy (%)")
+    acc_ax.set_title("B. Final shape accuracy after 20 epochs", fontsize=10)
     fig.suptitle("Q3: Can changing a setting at the switch undo the slowdown? "
                  "Does an earlier pause recover more?", fontsize=12)
-    target = ", ".join(f"{100 * t.xs(n, level='N')['target_acc'].iloc[0]:.1f}% at N = {n}"
-                       for n in seeds)
-    fig.text(0.5, -0.04, "Ref color phase (lr 0.05, wd 5e-4, batch 128); one setting changed for "
-             f"the shape phase, {STANDARD_EPOCHS} shape epochs. Fixed target = 90% of the Ref "
-             f"fresh model's final shape accuracy ({target}).\nRecovery = 100 × (unchanged "
-             "− steps) / (unchanged − Ref fresh), at the same pause; seed-mean curves "
-             "over the seeds that have every run at that pause.", ha="center", fontsize=8,
-             color="#444444")
+    fig.text(0.5, -0.04, "Ref color phase (lr 0.05, wd 5e-4, batch 128); one setting changed "
+             f"for the shape phase, {STANDARD_EPOCHS} shape epochs. Each seed is judged against "
+             "90% of its own fresh model's final shape accuracy.\nBar = mean over seeds, "
+             "line = ±1 SD, dots = single seeds. A change helps if its bar is clearly below "
+             "'unchanged' at the same pause.", ha="center", fontsize=8, color="#444444")
     fig.tight_layout()
     return fig
 

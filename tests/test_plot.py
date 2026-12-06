@@ -732,14 +732,15 @@ def test_q3_switch_figure_and_csv(tmp_path):
     csv = pd.read_csv(tmp_path / "switch_table.csv")
     assert set(csv["change"]) == {"unchanged", "lr → 0.1", "wd → 0"}
     fig = P._draw_q3(P.switch_table(_switch_runs()))
-    rec, steps = fig.axes[:2]
-    assert len(rec.patches) == 2 * 4 and len(steps.patches) == 2 * 5   # change x {N=4, N=16}
-    heights = [p.get_height() for p in rec.patches if p.get_height()]
-    assert len(heights) == 2                                        # lr 0.1 @16, wd 0 @4
-    assert "not run" in [t.get_text() for t in rec.texts]
+    steps, acc = fig.axes[:2]
+    # one bar per finished (change, pause): unchanged @4, wd 0 @4, unchanged @16, lr 0.1 @16
+    assert len(steps.patches) == 4 and len(acc.patches) == 4
+    assert "not run" in [t.get_text() for t in steps.texts]
     labels = [l.get_label() for l in steps.lines]
-    assert any(l.startswith("Ref fresh") for l in labels)
-    assert any(l.startswith("unchanged") for l in labels)
+    assert any(l.startswith("fresh model") for l in labels)
+    csv_row = csv.set_index(["change", "N"]).loc[("wd → 0", 4)]
+    assert csv_row["seed_steps_mean"] == pytest.approx(csv_row["steps_fixed"], rel=1e-6)
+    assert "unchanged" in [t.get_text() for t in steps.get_xticklabels()]  # a bar, not a line
     assert fig._suptitle.get_text().startswith("Q3")
     P.plt.close(fig)
 
