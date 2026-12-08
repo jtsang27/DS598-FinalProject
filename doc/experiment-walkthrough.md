@@ -79,7 +79,7 @@ Each chapter answers the question the previous one raises.
 |---|---|---|---|
 | 1 | Does a perfect shortcut slow later learning? | – (the question) | – |
 | 2 | Does it? | **Yes, 2.4× slower**, but it still gets to 99% | `q1_main_effect.png`, `switch.png` |
-| 3 | What controls the size? | **Learning rate** (and batch norm) | `q2_settings.png`, `sweep_shape.png` |
+| 3 | What controls the size? | **Learning rate** (and batch norm) | `q2_settings_poster.png`, `sweep_shape.png` |
 | 4 | Can a change at the switch fix it? | **No** | `q3_switch.png` |
 | 5 | When does it happen at all? | **Only with a perfect shortcut** | `q4_color_strength.png`, `baseline.png` |
 
@@ -151,18 +151,18 @@ Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
 
 **Evidence:**
 
-![Q2: ratio by learning rate x weight decay, and by alpha](../results/cmnist/q2_settings.png)
+![Q2: ratio by learning rate x weight decay (a), and by initial weight scale alpha (b)](../results/cmnist/q2_settings_poster.png)
 
-*Heat maps: blue = faster, red = slower. The rows (learning rate) change color much more than the columns (weight decay). The α bars use the seed-mean curve; the per-seed table above shows the seeds overlap.*
+*(a) Slowdown ratio for each learning rate × weight decay, one panel per batch size; blue = faster than a fresh model, red = slower; bold cells 3 seeds, the rest 1 seed. (b) Initial weight scale α: bar = average of the seeds' ratios, dots = single seeds; dashed line = no slowdown. (Poster version; the plotting script's version is `q2_settings.png`.)*
 
 ![Shape test after the switch, one panel per settings row](../results/cmnist/sweep_shape.png)
 
 *One panel per settings row: fresh (N = 0) vs color-trained (N = 16).*
 
-**What it shows:**
-- **Learning rate is the main driver, in both directions.** Low lr → less slowdown (even a head start); high lr → more.
-- Careful reading at lr 0.001: the color-trained model still needs about 175 steps, like at lr 0.05. The ratio drops below 1 because a fresh model at lr 0.001 is slow (about 330 steps).
-- **The proposal's predictions for weight decay (less slowdown) and α (more slowdown) were not confirmed:** their differences are smaller than the seed spread.
+**How to explain it:**
+- **Learning rate works in both directions.** Read the heat maps top to bottom: lr 0.001 is blue in every cell (0.5–0.6: color training gives a *head start*), lr 0.01 is near 1, and lr 0.1 is mostly red (2.2–3.5: *slower*). The same pattern appears at batch 64 and 256, so the learning rate decides whether color training helps or hurts.
+- **Why lr 0.001 looks like a head start:** the color-trained model needs about 175 steps at both lr 0.001 and lr 0.05; what changes is the fresh model, which is slow at lr 0.001 (about 330 steps vs 58). So a low learning rate does not "protect" the color-trained model; it makes the fresh comparison slow.
+- **Weight decay and α have no consistent direction.** Left to right (weight decay), the colors don't change the same way in every row: 2.1 at lr 0.01 and 0.7 at lr 0.1 break any pattern. In panel (b) the α dots overlap the Ref dots (α = 0.5: 1.6–3.2; α = 1: 2.1–3.1; α = 2: 1.8–4.3), so neither "more" nor "less" slowdown can be claimed.
 
 → *If settings matter, can we fix the delay by changing a setting at the moment of the switch?*
 
@@ -364,6 +364,7 @@ Use the color models from Milestone 1 with color strength 0.25, 0.50 and 0.75 (2
 | File | What |
 |---|---|
 | `results/cmnist/q1_main_effect.png` … `q4_color_strength.png` | One figure per chapter (2–5) |
+| `results/cmnist/q2_settings_poster.png` | Poster version of the Chapter 3 figure (rounded heat map; α bars with seed dots) |
 | `results/cmnist/baseline.png`, `switch.png`, `switch_simple_N8.png`, `branch_N8.png` | Milestone 1–2 figures |
 | `results/cmnist/sweep_shape.png`, `sweep_loss.png` | One panel per settings row |
 | `results/cmnist/plasticity_table_20ep.csv` | Chapter 2: ratio by N |
