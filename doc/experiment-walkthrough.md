@@ -1,14 +1,232 @@
-# How our experiment works, step by step
+# Our experiment and what we found, step by step
 
-*DS598 Team 2 · draft · 4 Dec 2026. This document explains **what** we do and **why**. Settings, run tables and commands are in [experiment-handoff.md](experiment-handoff.md).*
+*DS598 Team 2 · 8 Dec 2026 · all runs finished. This document explains **what** we did, **why**, and **what we found**, with the figure behind every finding. Settings, run tables and commands are in [experiment-handoff.md](experiment-handoff.md); the plan is in [experiment-design.md](experiment-design.md).*
 
-## The idea in one minute
+**Contents**
+1. The idea in one minute
+2. Three words to know: N, step, faster / slower
+3. **The whole result as one story** (the main part)
+4. How we did it (methods, step by step)
+5. Be careful
+6. Files
+
+---
+
+## 1. The idea in one minute
 
 A handwritten digit has two clues: its **color** (easy) and its **shape** (hard).
 
 We let a model learn only the easy clue for a while. Then we take that clue away, so it must learn the hard one. **If it learns the hard clue more slowly than a fresh model, the easy training reduced its ability to learn.** That ability is called **plasticity**.
 
-## The map: 3 milestones, 6 steps
+Our proposal asked two things: does this slowdown happen, and can **hyperparameters** make it bigger or smaller (or undo it)?
+
+---
+
+## 2. Three words to know
+
+**N = the number of color epochs before the switch.** One epoch = the model sees all 60,000 training images once.
+
+```
+ Phase 1: color gives the answer       |  Phase 2: random colors, only shape works
+ [epoch 1][epoch 2] ... [epoch N]      |  SWITCH ->  step 1, 2, 3 ... (20 epochs)
+```
+
+| N | Meaning |
+|---|---|
+| 0 | No color training: the **fresh model**, our baseline |
+| 1, 2, 4, 8 | Short color training, then the switch |
+| **16** | Long color training, then the switch: **our main comparison** |
+| 4 and 16 (Chapter 4 only) | An **early** and a **late** pause, where we also change a setting |
+
+**Step = one weight update** after the switch, on one batch of 128 images. We count steps, not epochs, because shape is learned fast: a fresh model needs about 58 steps, only about 1/8 of an epoch.
+
+**Faster / slower:**
+- "Learned shape" = reached **90% of the fresh model's final shape accuracy** (about 89%).
+- **Ratio** = steps for the color-trained model ÷ steps for the fresh model **with the same settings**.
+
+| Ratio | Meaning |
+|---|---|
+| 1 | Same speed: color training did nothing |
+| Above 1 | **Slower** (2.4 = needs 2.4× as many steps) |
+| Below 1 | **Faster**: color training gave a head start |
+
+A setting **makes it slower or faster** when it moves the ratio clearly, in every seed. **No clear effect** means the difference is smaller than the normal seed-to-seed spread (Ref alone ranges 2.1–3.1), so we cannot tell the direction.
+
+**The data and the tests** (test images the model never trains on):
+
+| Kind of image | Color of a "7" | Used for |
+|---|---|---|
+| **Matched** | Always the "7" color | Training: color gives the answer |
+| **Random** | Any of 10 colors | Training: only shape gives the answer |
+| **Mixed** (e.g. 75/25) | Usually the "7" color, otherwise random | Training: color helps but is not always right |
+| **Conflict** | Always a *different* digit's color | Testing only |
+
+| Test | A model using color only | A model using shape |
+|---|---|---|
+| Matched | About 100% | About 99% |
+| Random (**"shape test"**) | **About 10%** (guessing) | **About 99%** |
+| Conflict | **Near 0%** (follows the wrong color) | **About 99%** |
+
+The matched test cannot tell the two apart. **The shape test is our main number.**
+
+---
+
+## 3. The whole result as one story
+
+Each chapter answers the question the previous one raises.
+
+| Chapter | Question | Answer | Evidence |
+|---|---|---|---|
+| 1 | Does a perfect shortcut slow later learning? | – (the question) | – |
+| 2 | Does it? | **Yes, 2.4× slower**, but it still gets to 99% | `q1_main_effect.png`, `switch.png` |
+| 3 | What controls the size? | **Learning rate** (and batch norm) | `q2_settings.png`, `sweep_shape.png` |
+| 4 | Can a change at the switch fix it? | **No** | `q3_switch.png` |
+| 5 | When does it happen at all? | **Only with a perfect shortcut** | `q4_color_strength.png`, `baseline.png` |
+
+### Chapter 1. The question
+
+Networks learn easy features before hard ones. If a network first learns a **perfect shortcut** (color = digit), is it slower to learn the **real feature** (shape) later?
+
+Setup: Colored MNIST, ResNet-18, SGD with momentum. Reference settings ("**Ref**"): learning rate 0.05, weight decay 5e-4, batch 128. 20 shape epochs after the switch.
+
+### Chapter 2. Yes: the shortcut slows shape learning down
+
+After 16 color epochs, the fresh model learns shape in **58 steps**; the color-trained model needs **172 steps**.
+
+| Color epochs before the switch (N) | 0 (fresh) | 1 | 2 | 4 | 8 | **16** |
+|---|---|---|---|---|---|---|
+| Steps to learn shape | 58 | 95 | 98 | 88 | 75 | **172** |
+| Ratio (seed-mean curve) | 1 | 1.62 | 1.68 | 1.50 | 1.28 | **2.96** |
+| Seeds clearly slowed (ratio above 1.5) | – | 3 of 5 | 4 of 5 | 1 of 5 | 2 of 5 | **5 of 5** |
+
+**Evidence:**
+
+![Q1: shape learning after the switch, fresh vs 16 color epochs; slowdown vs N](../results/cmnist/q1_main_effect.png)
+
+*Left: shape-test accuracy after the switch (mean ± 1 SD, 5 seeds); the purple N = 16 curve rises later than the black fresh curve. Right: the ratio for each N; grey dots are single seeds.*
+
+![All copies close up at the switch](../results/cmnist/switch.png)
+
+*Left: right after the switch the color-trained models' loss jumps to about 9–18: they are confidently wrong because they still trust color. Right: the fresh model (black) learns shape first; N = 16 (purple) is slowest.*
+
+**What it shows:**
+- **2.4× slower** on average over the 5 seeds (each seed between 2.1 and 3.1). The seed-mean curve gives 2.96; both are correct, the poster uses 2.4.
+- **N = 16 is the only point where every seed is clearly slowed.** N = 1–8 are only a bit slower (1.3–1.7) and not in order, so N = 16 is the comparison used in Chapters 3–5.
+- **Delayed, not blocked:** every model ends at about 99% shape accuracy (also at 40 epochs).
+
+→ *If there is a delay, what controls how big it is?*
+
+### Chapter 3. The learning rate controls it
+
+We repeated the N = 0 vs N = 16 test for each setting, always comparing with the fresh model of **the same** setting.
+
+| Setting | Effect on the slowdown | Seeds |
+|---|---|---|
+| **Learning rate 0.001** (low) | **Faster**: ratio about 0.5 | 1–3 per cell |
+| **Learning rate 0.01** | Slightly faster: about 0.8 (one cell 2.12) | 1–3 |
+| **Learning rate 0.1** (high) | **Slower**: mostly 2–3.5× (one cell 0.69) | 1–3 |
+| **Batch norm off** | **Slower** at lr 0.001 (1.53 vs 0.52 with it on) | 1 |
+| Weight decay | No clear effect (no consistent direction) | 1–3 |
+| Batch size | No clear effect | 1–3 |
+| Starting weight size α | No clear effect (seeds overlap) | 3 |
+
+Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
+
+| lr ↓ / wd → | 0 | 1e-4 | 1e-3 |
+|---|---|---|---|
+| **0.001** | 0.51 / 0.59 | 0.52 / 0.58 | **0.48** / 0.56 |
+| **0.01** | 0.82 / 0.81 | 0.83 / 0.78 | **2.12** / 0.91 |
+| **0.1** | **2.69** / 2.23 | 0.69 / 2.23 | 2.16 / **3.51** |
+
+| α (Ref settings) | 0.5 | 1 (Ref) | 2 |
+|---|---|---|---|
+| Ratio, seed-mean curve | 3.15 | 2.96 | 4.04 |
+| Ratio per seed | 3.18, 3.17, 1.64 | 3.08, 2.49, 2.16, 2.20, 2.14 | 3.18, 1.84, 4.33 |
+
+| Batch norm (lr × wd 1e-4, batch 64, 1 seed) | On | Off |
+|---|---|---|
+| lr 0.001 | 0.52 | **1.53** |
+| lr 0.01 | 0.83 | 0.98 |
+| lr 0.1 | 0.69 | blew up in the color phase (no result) |
+
+**Evidence:**
+
+![Q2: ratio by learning rate x weight decay, and by alpha](../results/cmnist/q2_settings.png)
+
+*Heat maps: blue = faster, red = slower. The rows (learning rate) change color much more than the columns (weight decay). The α bars use the seed-mean curve; the per-seed table above shows the seeds overlap.*
+
+![Shape test after the switch, one panel per settings row](../results/cmnist/sweep_shape.png)
+
+*One panel per settings row: fresh (N = 0) vs color-trained (N = 16).*
+
+**What it shows:**
+- **Learning rate is the main driver, in both directions.** Low lr → less slowdown (even a head start); high lr → more.
+- Careful reading at lr 0.001: the color-trained model still needs about 175 steps, like at lr 0.05. The ratio drops below 1 because a fresh model at lr 0.001 is slow (about 330 steps).
+- **The proposal's predictions for weight decay (less slowdown) and α (more slowdown) were not confirmed:** their differences are smaller than the seed spread.
+
+→ *If settings matter, can we fix the delay by changing a setting at the moment of the switch?*
+
+### Chapter 4. No: changing a setting at the switch does not fix it
+
+We took the Ref color model, paused it **early (epoch 4)** or **late (epoch 16)**, and changed **one** setting for the shape phase only. 5 seeds each. A fresh model needs **53 steps** in this per-seed count.
+
+| Change at the switch | Steps, pause at 4 | Steps, pause at 16 | Final shape accuracy | Verdict |
+|---|---|---|---|---|
+| Nothing changed (control) | 76 ± 16 | 127 ± 17 | 99.0% | – |
+| lr 0.05 → 0.1 (up) | 67 ± 14 | 133 ± 35 | 98.7% | No real help (within the spread) |
+| lr 0.05 → 0.01 (down) | **140 ± 43** | 134 ± 40 | 99.3% | Worse when the pause is early |
+| wd 5e-4 → 5e-3 (up) | 76 ± 14 | **151 ± 37** | **91–93%** | Worse: slower and less accurate |
+| wd 5e-4 → 0 (off) | 76 ± 15 | 129 ± 18 | 99.4% | No effect at all |
+
+*Mean ± spread over 5 seeds; each seed is scored against its own fresh model, so 127 / 53 = 2.4, the same slowdown as Chapter 2.*
+
+**Evidence:**
+
+![Q3: steps to learn shape for each change, pause at epoch 4 and 16](../results/cmnist/q3_switch.png)
+
+*A: bars = mean steps, lines = ±1 SD, dots = single seeds; dashed line = fresh model. A change helps only if its bar is clearly below "unchanged" at the same pause. B: final shape accuracy.*
+
+**What it shows:**
+- **None of the 4 changes is faster than "nothing changed."** Two are slower.
+- **Weight decay is not the cause:** turning it off gives the same speed.
+- **Pausing early means less delay** (76 vs 127 steps), but only because there was less color training. The changes don't work better early.
+- Careful with lr → 0.1: its own ratio looks good (1.19) only because a *fresh* model at lr 0.1 is slow (142 steps). In real steps it is not faster.
+
+→ *So when does the delay happen at all?*
+
+### Chapter 5. Only when the shortcut is perfect
+
+Color strength = the share of color-phase images whose color gives the label.
+
+| Color strength | 0.25 | 0.50 | 0.75 | 1.0 (Ref) |
+|---|---|---|---|---|
+| Shape accuracy at the switch | 99% | 99% | 99% | about 10% (guessing) |
+| Ratio | 0 (already learned) | 0 | 0 | **2.96** |
+| Seeds | 2 | 2 | 2 | 5 |
+
+**Evidence:**
+
+![Q4: ratio vs color strength](../results/cmnist/q4_color_strength.png)
+
+*0 = no steps needed: shape was already learned during the color phase.*
+
+![Baselines B1 to B5: fresh models trained on each color mix](../results/cmnist/baseline.png)
+
+*The same thing without any switch: only the 100%-matched model (B1) stays on color; every mix with some random colors learns shape (about 99%).*
+
+**What it shows:**
+- When color is only **sometimes** right, the model cannot rely on it, so it learns shape during the color phase. There is nothing left to slow down.
+- **The delay appears only when color is a perfect shortcut.**
+
+### The ending in one sentence
+
+**A perfect shortcut makes a network about 2.4× slower to learn the real feature later. A high learning rate makes it worse, and changing the learning rate or weight decay at the switch does not undo it.**
+
+Limitations: one dataset and one model; most settings cells have 1 seed; the mechanism (why the network is slower) is not tested yet.
+
+---
+
+## 4. How we did it (methods, step by step)
 
 ```
 MILESTONE 1: BASELINE
@@ -19,148 +237,59 @@ MILESTONE 2: PLASTICITY (main goal)     <- one connected experiment
               |  each copy is the starting model of Step 3
   Step 3   Switch to random colors, so the model must learn shape
               |  keep training the same model
-  Step 4   Stop when the loss is flat: no more big jumps
+  Step 4   Train until the loss is flat: no more big jumps
               |
   Step 5   Measure: how much slower than a fresh model?
 
-MILESTONE 3: SETTINGS
-  Step 6   Repeat Steps 2-5 with other learning rates, etc.
+MILESTONE 3: SETTINGS AND INTERVENTIONS
+  Step 6   Repeat Steps 2-5 with other learning rates, etc.  (Chapter 3)
+  Step 7   Pause, change one setting at the switch           (Chapter 4)
+  Step 8   Weaker color cue                                  (Chapter 5)
 ```
 
 | Milestone | Question | Status |
 |---|---|---|
 | **1. Baseline** | Does color help fully, partly or not at all? | **Done** (B1, B5: 5 seeds; B2–B4: 2 seeds) |
-| **2. Plasticity** | How does the model change from color to shape, and how slow is it? | **Done** (5 seeds, 40 shape epochs) |
-| **3. Settings** | Which settings make the slowdown bigger or smaller? | 13 of 21 rows done (1 seed each) |
+| **2. Plasticity** | How slow is shape learning after color? | **Done** (5 seeds, 20 and 40 shape epochs) |
+| **3. Settings and interventions** | Which settings change the slowdown, and can we fix it? | **Done** (21 settings rows, α, 4 switch changes × 2 pauses, 3 color strengths) |
 
 **How they connect:** Milestone 1 shows what "learned color" and "learned shape" look like. Milestone 2 moves one model from the first to the second. B1 is the color phase of Milestone 2, and B5 is its fresh model (N = 0).
 
----
+### Step 1. Baseline: five color mixes, no switch
 
-## The data and the tests
+Five separate fresh models, each trained on one color mix with **no switch**:
 
-| Kind of image | Color of a "7" | What it is used for |
-|---|---|---|
-| **Matched** | Always the "7" color | Training: color gives the answer |
-| **Random** | Any of 10 colors | Training: only shape gives the answer |
-| **Mixed** (e.g. 75/25) | Usually the "7" color, otherwise random | Training: color helps but is not always right |
-| **Conflict** | Always a *different* digit's color | Testing only |
+| | Training colors | Epochs | Shape test at step 32 | At step 64 | Final | Conflict test | It learned |
+|---|---|---|---|---|---|---|---|
+| **B1** | 100% matched | 16 | 11% | 15% | **11.3%** | 1.1% | Color |
+| **B2** | 75% matched | 20 | 52% | 84% | **99.0%** | 98.8% | Shape |
+| **B3** | 50 / 50 | 20 | 60% | 88% | **99.1%** | 99.0% | Shape |
+| **B4** | 25 / 75 | 20 | 78% | 93% | **99.2%** | 99.2% | Shape |
+| **B5** | 100% random | 20 | 74% | 91% | **99.0%** | 99.0% | Shape |
 
-**How we tell what the model learned** (test images it has never seen):
+- **Only B1 stays on color.** More matching color means a slower start, but every mix ends at about 99%.
+- **A low loss does not mean the model learned shape:** B1 has the lowest loss and fails the shape test.
 
-| Test | Uses color only | Uses shape |
-|---|---|---|
-| Matched | About 100% | About 99% |
-| Random ("**shape test**") | **About 10%** (guessing) | **About 99%** |
-| Conflict | **Near 0%** (follows the wrong color) | **About 99%** |
+### Step 2. Train on color
 
-The matched test cannot tell the two apart. **The shape test is our main number.**
+Start a new model, train on **matched** colors (this is B1), and save a copy after **N = 0, 1, 2, 4, 8 and 16 epochs**. Small loss spikes can appear here.
 
-*Training data* is what the model learns from. *Tests* are exams along the way; it does not learn from them.
-
----
-
-# Milestone 1: Baseline (Step 1)
-
-**Question:** does color help partly, fully or not at all? What does a fresh model learn from each kind of training data?
-
-Here we compare **five training datasets**: five separate models, each trained on one color mix with **no switch**. 
-
-| | Training colors | Epochs | Final training loss | Shape test | It learned | Status |
-|---|---|---|---|---|---|---|
-| **B1** | 100% matched | 16 | 0.0007–0.024 (one seed ends on a spike) | 11–12% | Color | Done |
-| **B2** | 75% matched, 25% random | 20 | about 0.014 | about 99% | Shape | Done |
-| **B3** | 50 / 50 | 20 | about 0.014 | about 99% | Shape | Done |
-| **B4** | 25 / 75 | 20 | about 0.016 | about 99% | Shape | Done |
-| **B5** | 100% random | 20 | about 0.016 | about 99% | Shape | Done |
-
-B2–B4 use seeds 0 and 1. B1 and B5 have 5 seeds, because they are also the color phase and the N = 0 model of the switch experiment.
-
-**How to do it**
-1. Start a new model with the same settings every time.
-2. Train it on one color mix and save checkpoints.
-3. At each check, give it the **same** tests: matched, random (shape test) and conflict.
-4. Train until the loss is flat (the Step 4 rule; B1 is the exception, because its loss is near zero and has small spikes).
-5. Draw two plots with five lines each: training loss and shape test.
-
-**Result (average over seeds: B1 and B5 5 seeds, B2–B4 2 seeds)**
-
-![Baselines B1 to B5](../results/cmnist/baseline.png)
-
-| | Shape test at step 32 | At step 64 | Final | Conflict test |
-|---|---|---|---|---|
-| **B1** (100% match) | 11% | 15% | **11.3%** | 1.1% |
-| **B2** (75%) | 52% | 84% | **99.0%** | 98.8% |
-| **B3** (50%) | 60% | 88% | **99.1%** | 99.0% |
-| **B4** (25%) | 78% | 93% | **99.2%** | 99.2% |
-| **B5** (all random) | 74% | 91% | **99.0%** | 99.0% |
-
-- **Only B1 stays on color.** Even 25% random colors (B2) was enough for the model to learn shape.
-- **More matching color means a slower start,** but every mix ends at about 99%.
-- **Likely reason (not tested):** in a mix, color is sometimes wrong, so the model needs shape.
-- **Lesson:** a low loss does **not** mean the model learned shape. B1 has the lowest loss and fails the shape test.
-
-**Be careful**
-- B2–B4 have only 2 seeds, so small differences (such as B4 and B5) mean little. B1 has 16 epochs, the others 20.
-- 5 of 6 mixed runs are flat. B3, seed 0 narrowly fails: one shape-test jump of 2.05× (limit 2×).
-- The orange dip in the loss near step 8,192 averages only 2 training steps. It is not a real drop.
-- The red loss spikes are brief jumps during color training; we have not proven what triggers them.
-- Do not compare the Gaussian test across B1–B5: its fake images differ for each color mix.
-
----
-
-# Milestone 2: Plasticity (Steps 2–5)
-
-Steps 2, 3 and 4 are **one continuous training run**: color → switch → until flat. Step 5 turns it into a number.
-
-## Step 2. Train on color
-
-**Question:** what happens if the model trains on color for a longer time?
-
-1. Start from a new model and train on **matched** colors (this is B1).
-2. Save a copy after **N = 0, 1, 2, 4, 8 and 16 epochs**. One epoch means seeing all 60,000 training images once.
-
-Small loss spikes can appear here. The flat check comes after the switch.
-
-## Step 3. Switch to shape
-
-**Question:** can each copy now learn shape?
+### Step 3. Switch to shape
 
 1. Take each copy from Step 2.
-2. Change **only the training data**: colors become random. Model, learning rate and batch size stay the same, and the optimizer restarts for every copy, including N = 0.
+2. Change **only the training data**: colors become random. Model, learning rate and batch size stay the same; the optimizer restarts for every copy, including N = 0.
 3. Give every copy the same images in the same order.
 4. Check often at the start: every 16 steps for the first two epochs.
 
-**One big jump at the switch is expected.** The model still trusts color, so it is confidently wrong.
-
-**One copy, start to end (N = 8)**
+**One big jump at the switch is expected:** the model still trusts color, so it is confidently wrong.
 
 ![Simple switch figure, N = 8](../results/cmnist/switch_simple_N8.png)
 
-- **Left:** the loss is near zero on color, jumps to about 9 at the switch, then falls and goes flat.
-- **Right:** the shape test stays near guessing during color training (12%), then rises to 99%.
-- The small accuracy dip near the end is the 5.9× jump (seed 1).
-- Average of 5 seeds. The small bumps before epoch 8 look large only because of the log scale (the biggest is about 0.01).
+*One copy start to end (N = 8, mean of 5 seeds). Left: the loss is near zero on color, jumps to about 9 at the switch, then falls. Right: the shape test stays near guessing during color training (12%), then rises to 99%.*
 
-**All copies, close up at the switch**
+### Step 4. Train until the loss is flat
 
-![Loss and shape accuracy after the switch](../results/cmnist/switch.png)
-
-- **Left:** for the models trained on color, the loss starts at about 9–18, then drops.
-- **Right:** the fresh model (black) learns shape first; N = 16 (purple) is the slowest and bounces the most. The shaded band is the spread of the 5 seeds.
-
-## Step 4. Train until the loss has no big jump
-
-**Question:** does the model recover if we give it enough time?
-
-1. Train **40 epochs** after the switch, the same for every copy, so the comparison is fair.
-2. Look at the last 5 epochs. The loss is **flat** when all three are true:
-   - **stopped falling:** average training loss is within 15% of the 5 epochs before;
-   - **accuracy is steady:** average shape accuracy changed by less than 0.5 points;
-   - **no big jump:** no training or shape-test loss is above 2× its usual (median) value.
-3. If a run still has a big jump at 40, report it as "not flat".
-
-**Result (40 epochs, 5 seeds):** every copy ends at 98.6–99.4%, so the models are **slower, not permanently damaged**.
+Look at the last 5 epochs. The loss is **flat** when all three hold: training loss within 15% of the 5 epochs before; shape accuracy changed by less than 0.5 points; no loss above 2× its usual (median) value.
 
 | | 20 epochs | 40 epochs |
 |---|---|---|
@@ -168,115 +297,62 @@ Small loss spikes can appear here. The flat check comes after the switch.
 | **Flat (all three checks)** | 25 of 30 | **25 of 30** |
 | Biggest shape-test jump (limit 2×) | 3.2× | 5.9× |
 
-- **Not flat at 40:** seed 0 N = 8 (2.2×), seed 1 N = 0 (2.1×), seed 1 N = 8 (5.9×; shape accuracy fell briefly to 94.8%, then came back to 99.0%), seed 2 N = 0 (2.1×) and seed 4 N = 4 (2.4×). All are shape-test jumps.
-- **Seeds 2–4** were run by Jonathan (`results/cmnist/seeds234/` has their own figures).
-- **More epochs did not remove the jumps.** The fresh model (N = 0) has one too, so they are not proof of lost plasticity.
-- **Cause: not known.** In the settings rows with a lower learning rate, no run has a jump above 2× (see Milestone 3), so the large learning rate is a likely cause.
+- Every copy ends at 98.6–99.4%: **slower, not permanently damaged.**
+- The 5 runs that are not flat all have shape-test jumps; the fresh model has one too, so they are not proof of lost plasticity. They seem tied to large learning rates (0.05–0.1); runs at 0.001 and 0.01 have none.
+- **20 vs 40 shape epochs give the same ratios** (also for the switch runs and row 01): the slowdown happens in the first 1–3 epochs, so 20 epochs are used everywhere.
 
-## Step 5. Measure the plasticity
+### Step 5. Measure the slowdown
 
-**Question:** how much slower is each copy than the fresh model?
-
-**How to do it**
-1. Take the fresh model's final shape accuracy (epoch 40, 5 seeds): **99.2%**.
-2. The target is 90% of that: **89.3%**.
+1. Take the fresh model's final shape accuracy (about 99.2%).
+2. The target is 90% of that (about 89%).
 3. Count the steps after the switch until each copy reaches the target.
-4. Divide by the fresh model's steps. This is the **plasticity ratio**.
+4. Divide by the fresh model's steps: the **ratio** (Section 2).
 
-> **Example, N = 16:** 172 steps ÷ 58 steps = **2.9**. It learns shape about 3 times more slowly.
+**Two ways to average 5 seeds**, both used in this document:
+- **Seed-mean curve:** average the 5 accuracy curves, then measure once → 172 ÷ 58 = **2.96**.
+- **Per seed:** measure each seed against its own fresh model, then average → **2.4** (range 2.1–3.1). Chapter 4 and the poster use this one.
 
-| N (color epochs) | 0 | 1 | 2 | 4 | 8 | 16 |
-|---|---|---|---|---|---|---|
-| Steps to target | 58 | 95 | 98 | 88 | 75 | 172 |
-| **Plasticity ratio** (5 seeds, 40 epochs) | 1.00 | 1.62 | 1.68 | 1.50 | 1.28 | **2.94** |
-| Ratio judged at 20 epochs | 1.00 | 1.62 | 1.68 | 1.50 | 1.28 | 2.96 |
-| Seeds with ratio above 1.5 | – | 3 of 5 | 4 of 5 | 1 of 5 | 2 of 5 | **5 of 5** |
+**The plasticity point** (proposed): the smallest N where the ratio is above 1.5 at that N and every larger N, in at least 4 of 5 seeds. By this definition it is **N = 16** (5 of 5 seeds); we tested no N between 8 and 16.
 
-- **N = 16 is clearly slower in every seed** (2.1–3.1).
-- **N = 1–8 are all a bit slower (1.3–1.7), but not in order:** 8 color epochs is not slower than 1.
-- The ratio barely changes with longer training (20 vs 40 epochs).
-- With seeds 0–1 only, N = 16 was 3.8; seeds 2–4 alone give 2.1. The 5-seed value is the one to report.
+### Step 6. Settings (Chapter 3)
 
-**How to read it:** 1 = no slowdown · 2 = twice as slow · never reaches the target = cannot learn shape in the time given.
+1. Pick one settings row (learning rate, weight decay, batch size, batch norm) or one α.
+2. Repeat Steps 2–5 with **N = 0 and N = 16 only**.
+3. Compare N = 16 with **the N = 0 of the same row.** A small learning rate makes every model slow; without its own fresh model we would mistake "slow learning rate" for "lost plasticity".
+4. Seeds: 1 per row; 3 for the key rows (05, 11, 13, 18) and for α.
 
-**The plasticity point.** Our notes describe it as where the model moves from color to shape. To measure it we propose: the smallest N where the slowdown is clear, meaning the ratio is above 1.5, at that N and every larger N, in at least 4 of 5 seeds. **By this definition it is N = 16** (5 of 5 seeds), not N = 8 (2 of 5). We tested no N between 8 and 16, so it lies somewhere in 9–16. **Thura should confirm the definition.**
+### Step 7. Pause and change a setting at the switch (Chapter 4)
 
----
+1. Start from the **Ref color model** (no new color training needed).
+2. Pause at epoch 4 or 16 and change **one** setting for the shape phase only: lr up (0.1), lr down (0.01), weight decay up (5e-3), weight decay off (0).
+3. Each change also gets its own fresh model (N = 0 with the new setting).
+4. 5 seeds, because these differences are small next to the seed spread.
+5. Score per seed against the Ref fresh model. (A first version averaged the curves first; it swung too much as seeds were added: lr → 0.01 went from −3% to +41% "recovery".)
 
-# Milestone 3: Settings (Step 6)
+### Step 8. Weaker color cue (Chapter 5)
 
-**Question:** which settings make the slowdown bigger or smaller?
-
-**How to do it**
-1. Choose one row of the settings table (learning rate, weight decay, batch size, batch norm).
-2. Repeat Steps 2–5 for that row, with N = 0 and N = 16 only.
-3. Compare N = 16 with **the N = 0 of the same row**.
-4. Put all the ratios in one table. Below the reference (about 3, at 20 epochs like the rows) means less slowdown; above means more.
-
-**Why its own N = 0:** a small learning rate makes every model slow. Without its own fresh model, we would mistake "slow learning rate" for "lost plasticity".
-
-**Result so far (1 seed per row).** Full explanation: [settings-results.md](settings-results.md).
-
-| Learning rate | Rows | Ratio at N = 16 |
-|---|---|---|
-| 0.1 | 16, 17, 18 / 15 | **2.2–3.9** / 0.7 |
-| 0.05 (Ref, 5 seeds) | Ref | **3.0** |
-| 0.01 | 09, 10, 12 / 11 | 0.8–0.9 / **2.0** |
-| 0.001 | 01, 03, 04, 05, 06 | 0.5–0.6 |
-
-![Shape test after the switch, per settings row](../results/cmnist/sweep_shape.png)
-
-- **Big learning rates (0.05–0.1) usually slow shape learning (2–4×); a small one (0.001) speeds it up (about 2×).** The color-trained model needs about 175 steps at both 0.05 and 0.001; what changes is the fresh model (58 vs about 330 steps).
-- **More weight decay gave more slowdown** in all 4 pairs at learning rates 0.01 and 0.1. The proposal predicted the opposite.
-- **Batch size:** no effect at 0.001; at 0.1, batch 256 slowed more.
-- **Jumps come back at learning rate 0.1** (rows 17, 18: 2.1–2.8×). At 0.001 and 0.01 there are none; those rows are "not flat" only because the loss keeps falling.
+Use the color models from Milestone 1 with color strength 0.25, 0.50 and 0.75 (20 color epochs). Run the shape phase from N = 0 and N = 16. 2 seeds.
 
 ---
 
-# What to do next
+## 5. Be careful
 
-| Order | Do this | Milestone | Owner | Finished when |
-|---|---|---|---|---|
-| 1 | ~~Run the mixed baselines B2, B3, B4~~ **Done** | 1 | – | Done |
-| 2 | ~~Continue all 12 finished runs from 20 to 40 epochs~~ **Done** | 2 | – | Done: 9 of 12 flat |
-| 3 | ~~Run seeds 2–4 of Steps 2–4, with 40 shape epochs~~ **Done** (Jonathan) | 2 | – | Done: N = 16 ratio 2.9 |
-| 4 | Run the settings table: ~~rows 01, 03–06, 09–12, 15–18~~ **done**; then 02, 07, 08, 13, 14, 19–21 | 3 | Maxine | Table filled in |
-| 4b | Repeat rows 11, 16, 18 and 05 with seeds 1–4 | 3 | Not assigned | Weight-decay and learning-rate effects confirmed or not |
-| 5 | Switch to a **new color code** after N = 0 and 16 (needs code) | 2 | Not assigned | We can say "only shape" or "everything" |
-| 6 | CKA / PWCCA on saved models (needs code) | 2–3 | Thura | One figure comparing models |
-| 7 | Poster | All | Thura leads | Dataset, settings, results |
+- **Seeds:** Chapters 2 and 4 have 5 seeds; Chapter 3 has 1 seed per cell (3 for the key cells and α); Chapter 5 has 2. Ref alone varies from 2.1 to 3.1 across seeds, so don't read 1-seed gaps smaller than about 1.
+- **2.4 vs 2.96:** same data, two ways of averaging (Step 5). Use one per figure or slide, and say which.
+- **Batch norm off:** 1 seed; lr 0.1 blew up during color training.
+- **Red line in the full switch figure** (`branch_N8.png`, Gaussian-clone test): not evidence of lost plasticity. Before the switch its rise mostly comes from batch norm statistics that don't fit the fake images; its bouncing after the switch is not explained.
+- **Not tested yet:** why the network is slower (planned probes: CKA / PWCCA, dormant neurons), a new color code after the switch, other datasets.
 
-**If time is short:** do row 4b first.
+---
 
-**What each result would mean**
+## 6. Files
 
-| If we see... | We can say... |
+| File | What |
 |---|---|
-| Ratio grows with N in most of the 5 seeds | Longer color training slows shape learning |
-| Ratio stays near 1 | No slowdown in this setup |
-| New color code is learned quickly, but shape slowly | The damage is mainly to shape (our main claim) |
-| Both are slow | The model is slower at everything, not only shape |
-| A setting lowers the ratio | That setting may protect plasticity; repeat with more seeds |
-
----
-
-# Appendix
-
-## How to read the full switch figure (N = 8, all tests)
-
-![Switch figure for N = 8](../results/cmnist/branch_N8.png)
-
-- **Loss here is test loss**; the simple figure above shows training loss.
-- **Every line is the same model** (average of 5 seeds) on a different test. The loss function is the same for all of them.
-- **Dashed line:** the only change in training data, from matched to random. The model never trains on conflict images.
-
-| Line | Test images | Before the switch | After the switch |
-|---|---|---|---|
-| Blue | Color matches the digit | About 100% | About 99% |
-| Orange (**shape test**) | Random colors | About 12% | About 99% |
-| Green | Color of a wrong digit | About 2% | About 99% |
-| Green dotted | Same images as green; counts "answered by color" as correct | About 97% | About 0% |
-| Red | Fake images with only simple patterns (Gaussian clone) | About 97–99% | Bounces, about 67–93% |
-
-- **Before:** it answers by color. **After:** it answers by shape. Blue, orange and green overlap after the switch.
-- **Red is not evidence of lost plasticity.** Before the switch, most of its rise comes from batch norm averages that do not fit the fake images (8 checkpoints tested). Its bouncing after the switch is not explained yet.
+| `results/cmnist/q1_main_effect.png` … `q4_color_strength.png` | One figure per chapter (2–5) |
+| `results/cmnist/baseline.png`, `switch.png`, `switch_simple_N8.png`, `branch_N8.png` | Milestone 1–2 figures |
+| `results/cmnist/sweep_shape.png`, `sweep_loss.png` | One panel per settings row |
+| `results/cmnist/plasticity_table_20ep.csv` | Chapter 2: ratio by N |
+| `results/cmnist/sweep_table_20ep.csv` | Chapter 3: all 21 settings rows |
+| `results/cmnist/switch_table_20ep.csv` | Chapter 4: with per-seed steps |
+| `results/cmnist/metrics/` | Raw metrics for every run |

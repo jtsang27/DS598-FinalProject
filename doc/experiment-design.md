@@ -1,6 +1,6 @@
 # Experiment design: what's done, what's left (6 Dec 2026)
 
-Follows the project proposal. Numbers: [plasticity-table.md](plasticity-table.md).
+Follows the project proposal. Results and figures: [experiment-walkthrough.md](experiment-walkthrough.md).
 
 ## The 4 questions
 
@@ -62,7 +62,7 @@ All in `results/cmnist/`, made by the plotting script. Each figure title states 
 
 ## Order
 
-All done (6 Dec 2026). Results: [plasticity-table.md](plasticity-table.md).
+All done (6 Dec 2026). Results: [experiment-walkthrough.md](experiment-walkthrough.md), section 3.
 
 1. ✅ Step 3: lr 0.01 and wd 0 at epoch 16, then all 4 changes at epoch 4.
 2. ✅ Step 4: color-strength shape phase.
