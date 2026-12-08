@@ -222,6 +222,20 @@ Color strength = the share of color-phase images whose color gives the label.
 
 **A perfect shortcut makes a network about 2.4× slower to learn the real feature later. A high learning rate makes it worse, and changing the learning rate or weight decay at the switch does not undo it.**
 
+### How strong is each result? (checked against the proposal)
+
+| Proposal claim | Result | How strong |
+|---|---|---|
+| **Learning colour first slows later shape learning** | Yes: 2.4× slower | **Strong.** All 5 seeds are above 1 (2.1–3.1). A rough one-sample t-test on the log ratio gives p ≈ 0.0002 with 5 seeds. **This is the main significant result.** |
+| **Hyperparameters change the slowdown** | Learning rate does, in both directions | **Fairly strong.** All 6 lr 0.001 cells are 0.48–0.59 and lr 0.1 is mostly 2–3.5. The direction is consistent, but most cells have 1 seed. |
+| Weight decay *reduces* the slowdown | Not found | **Not supported.** No consistent direction. |
+| Larger α *increases* the slowdown | Not found | **Not supported.** 3 seeds, which overlap. |
+| An intervention at the switch can undo it | No | **Clear negative result** (5 seeds; none faster, two slower). Negative results count as findings, but only for these 4 changes. |
+| Batch norm | Slower at low lr | **Suggestive only** (1 seed). |
+| Weaker shortcut → less slowdown | Yes, none at all | **Very clear but qualitative** (99% at the switch, 2 seeds). |
+
+*The t-test was not planned in advance and uses only 5 seeds; on the poster, "consistent across all 5 seeds" is the safer wording.*
+
 Limitations: one dataset and one model; most settings cells have 1 seed; the mechanism (why the network is slower) is not tested yet.
 
 ---
