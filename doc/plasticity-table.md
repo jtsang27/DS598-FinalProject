@@ -7,8 +7,8 @@ Pulled from `/projectnb/ds598ns/projects/Team2project/logs/cmnist` on 6 Dec 2026
 
 | Step | Question | Answer |
 |---|---|---|
-| 1 | Does color first slow shape learning? | **Yes, about 3× slower.** Every seed is slowed. |
-| 2 | Do the settings change it? | **Yes. Learning rate matters most.** Low lr: color even helps. High lr: 2–3.5× slower. Bigger starting weights (α = 2) and no batch norm make it worse. |
+| 1 | Does color first slow shape learning? | **Yes, 2.4–3× slower** (2.4 = average of the 5 seeds' ratios; 2.96 = ratio of the seed-mean curve). Every seed is slowed. |
+| 2 | Do the settings change it? | **Yes. Learning rate matters most.** Low lr: color even helps. High lr: 2–3.5× slower. No batch norm makes it worse. Starting weight size (α): no clear effect. |
 | 3 | Can changing a setting at the switch undo it? | **No.** None of the 4 changes makes shape learning faster. |
 | 4 | Does a weaker color cue slow it less? | **Yes, completely.** With a weaker cue the model learns shape during the color phase, so there's nothing left to slow down. |
 
@@ -26,9 +26,9 @@ Ref settings: lr 0.05, weight decay 5e-4, batch 128. 5 seeds.
 | Color epochs before the switch | 0 (fresh) | 1 | 2 | 4 | 8 | 16 |
 |---|---|---|---|---|---|---|
 | Steps to learn shape | 58 | 95 | 98 | 88 | 75 | 172 |
-| **Ratio** | 1 | 1.62 | 1.68 | 1.50 | 1.28 | **2.96** |
+| **Ratio** (seed-mean curve) | 1 | 1.62 | 1.68 | 1.50 | 1.28 | **2.96** |
 
-- Slowed in all 5 seeds (2.1 to 3.1 at 16 color epochs).
+- Slowed in all 5 seeds (2.1 to 3.1 at 16 color epochs). The average of the 5 per-seed ratios is **2.4**; the poster uses this number. Use one of the two everywhere.
 - More color training → more slowdown. The big jump is between 8 and 16 epochs.
 
 ![Q1](../results/cmnist/q1_main_effect.png)
@@ -47,7 +47,8 @@ Ref settings: lr 0.05, weight decay 5e-4, batch 128. 5 seeds.
 
 | α | 0.5 | 1 (Ref) | 2 |
 |---|---|---|---|
-| Ratio | 3.15 | 2.96 | **4.04** |
+| Ratio (seed-mean curve) | 3.15 | 2.96 | 4.04 |
+| Ratio per seed | 3.18, 3.17, 1.64 | 3.08, 2.49, 2.16, 2.20, 2.14 | 3.18, 1.84, 4.33 |
 
 **Batch norm off** (lr × wd 1e-4, batch 64, 1 seed), compared with the same row with batch norm on:
 
@@ -60,7 +61,7 @@ Ref settings: lr 0.05, weight decay 5e-4, batch 128. 5 seeds.
 What it shows:
 - **Learning rate is the main driver.** lr 0.001 → color helps (about 0.5). lr 0.01 → small help (about 0.8). lr 0.1 → slowed (2–3.5).
 - **Weight decay has no clear pattern.** Two odd cells: lr 0.01 / wd 1e-3 / batch 64 (2.12) and lr 0.1 / wd 1e-4 / batch 64 (0.69).
-- **Bigger starting weights slow it more** (α = 2: 4.04). Smaller ones (α = 0.5) are about the same as Ref.
+- **Starting weight size (α): no clear effect.** α = 2 looks higher on the mean curve (4.04), but the single seeds overlap (α = 0.5: 1.6–3.2; Ref: 2.1–3.1; α = 2: 1.8–4.3).
 - **Without batch norm, color slows shape even at a low learning rate** (1.53 vs 0.52).
 
 ![Q2](../results/cmnist/q2_settings.png)

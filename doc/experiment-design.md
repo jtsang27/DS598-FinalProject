@@ -7,7 +7,7 @@ Follows the project proposal. Numbers: [plasticity-table.md](plasticity-table.md
 | Step | Proposal question | Status |
 |---|---|---|
 | **1. Main effect** (Milestone 2) | Does color first slow shape learning? | ✅ Done. Yes, about 3× slower (Ref, 5 seeds) |
-| **2. Settings** (Milestone 3) | Do learning rate, weight decay and α (initial weight size) change the slowdown? | ✅ Done. Learning rate matters most; α = 2 and batch norm off make it worse (18 rows + α + batch norm off) |
+| **2. Settings** (Milestone 3) | Do learning rate, weight decay and α (initial weight size) change the slowdown? | ✅ Done. Learning rate matters most; batch norm off makes it worse; α has no clear effect (18 rows + α + batch norm off) |
 | **3. Fix at the switch** (interventions) | Can changing a setting at the switch undo the slowdown? Do early pauses recover more? | ✅ Done. No: none of the 4 changes helps (5 seeds, pauses at epoch 4 and 16) |
 | **4. Color strength** | Does a weaker color cue slow shape less? | ✅ Done. Yes: with a weaker cue, shape is already learned at the switch (2 seeds) |
 
