@@ -153,7 +153,12 @@ Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
 
 ![Q2: ratio by learning rate x weight decay (a), and by initial weight scale alpha (b)](../results/cmnist/q2_settings_poster.png)
 
-*(a) Slowdown ratio for each learning rate × weight decay, one panel per batch size; blue = faster than a fresh model, red = slower; bold cells 3 seeds, the rest 1 seed. (b) Initial weight scale α: bar = average of the seeds' ratios, dots = single seeds; dashed line = no slowdown. (Poster version; the plotting script's version is `q2_settings.png`.)*
+**How to read the figure:**
+- **Panel (a), each box = one setting.** The row is the learning rate, the column is the weight decay, and the number is that setting's **slowdown ratio** (steps for the color-trained model ÷ steps for a fresh model with the same setting). The left panel uses batch size 64, the right one 256.
+- **The colors show the direction.** White = 1 = same speed as a fresh model. **Blue = below 1**: the color-trained model learns shape *faster* (a head start). **Red = above 1**: it learns shape *slower*. The darker the box, the bigger the effect. Bold numbers marked "3 seeds" were repeated 3 times; the others were run once, so trust the bold ones more.
+- **Panel (b), starting weight size α.** Each dot is one seed's ratio; the bar is their average; the dashed line at 1 means no slowdown. All bars are above 1 (every α is slowed), but the dots of the three α values cover the same range, so α doesn't clearly change the slowdown.
+
+*(Poster version of the figure; the plotting script's version is `q2_settings.png`.)*
 
 ![Shape test after the switch, one panel per settings row](../results/cmnist/sweep_shape.png)
 
@@ -163,6 +168,22 @@ Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
 - **Learning rate works in both directions.** Read the heat maps top to bottom: lr 0.001 is blue in every cell (0.5–0.6: color training gives a *head start*), lr 0.01 is near 1, and lr 0.1 is mostly red (2.2–3.5: *slower*). The same pattern appears at batch 64 and 256, so the learning rate decides whether color training helps or hurts.
 - **Why lr 0.001 looks like a head start:** the color-trained model needs about 175 steps at both lr 0.001 and lr 0.05; what changes is the fresh model, which is slow at lr 0.001 (about 330 steps vs 58). So a low learning rate does not "protect" the color-trained model; it makes the fresh comparison slow.
 - **Weight decay and α have no consistent direction.** Left to right (weight decay), the colors don't change the same way in every row: 2.1 at lr 0.01 and 0.7 at lr 0.1 break any pattern. In panel (b) the α dots overlap the Ref dots (α = 0.5: 1.6–3.2; α = 1: 2.1–3.1; α = 2: 1.8–4.3), so neither "more" nor "less" slowdown can be claimed.
+
+**What this means for our proposal:**
+
+The proposal predicted that hyperparameters change how much color training slows later shape learning, with two specific guesses: **more weight decay → less slowdown**, and **larger starting weights (α) → more slowdown**.
+
+| Hyperparameter | Proposal prediction | Result | Meaning |
+|---|---|---|---|
+| **Learning rate** | A knob to test (no direction predicted) | **Changes it in both directions** | ✅ The main hypothesis holds: hyperparameters do change the slowdown, and the learning rate is the one that matters |
+| Weight decay | Less slowdown | No consistent direction | ❌ Not supported |
+| α (starting weight size) | More slowdown | Seeds overlap | ❌ Not supported (only 3 seeds, so a small effect could be hidden) |
+
+1. **The slowdown is not fixed.** The same 16 epochs of color training can give a head start (lr 0.001, ratio about 0.5) or a 3.5× delay (lr 0.1). So losing plasticity depends on **how** the network is trained, not only on **what** it was trained on.
+2. **The size of the training steps matters more than the size of the weights.** The learning rate sets how big each update is; weight decay and α control how big the weights are, and they did not change the result.
+3. **A possible explanation (not tested yet):** with a high learning rate the network moves far during color training and settles deep into a "color solution" that is hard to leave; with a low learning rate it moves less in 16 epochs and stays closer to where it started, which is easier to redirect to shape. The planned probes (dormant neurons, NTK alignment) could test this.
+
+> **For the poster:** The learning rate, not weight decay or starting weight size, decides whether a color shortcut helps or hurts later shape learning: low lr gives a head start (0.5×), high lr a delay (2–3.5×).
 
 → *If settings matter, can we fix the delay by changing a setting at the moment of the switch?*
 
