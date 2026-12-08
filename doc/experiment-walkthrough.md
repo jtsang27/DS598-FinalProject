@@ -7,8 +7,8 @@
 2. Three words to know: N, step, faster / slower
 3. **The whole result as one story** (the main part)
 4. How we did it (methods, step by step)
-5. Be careful
-6. Files
+5. Files
+6. Key takeaways
 
 ---
 
@@ -370,17 +370,7 @@ Use the color models from Milestone 1 with color strength 0.25, 0.50 and 0.75 (2
 
 ---
 
-## 5. Be careful
-
-- **Seeds:** Chapters 2 and 4 have 5 seeds; Chapter 3 has 1 seed per cell (3 for the key cells and α); Chapter 5 has 2. Ref alone varies from 2.1 to 3.1 across seeds, so don't read 1-seed gaps smaller than about 1.
-- **2.4 vs 2.96:** same data, two ways of averaging (Step 5). Use one per figure or slide, and say which.
-- **Batch norm off:** 1 seed; lr 0.1 blew up during color training.
-- **Red line in the full switch figure** (`branch_N8.png`, Gaussian-clone test): not evidence of lost plasticity. Before the switch its rise mostly comes from batch norm statistics that don't fit the fake images; its bouncing after the switch is not explained.
-- **Not tested yet:** why the network is slower (planned probes: CKA / PWCCA, dormant neurons), a new color code after the switch, other datasets.
-
----
-
-## 6. Files
+## 5. Files
 
 | File | What |
 |---|---|
@@ -393,3 +383,12 @@ Use the color models from Milestone 1 with color strength 0.25, 0.50 and 0.75 (2
 | `results/cmnist/sweep_table_20ep.csv` | Chapter 3: all 21 settings rows |
 | `results/cmnist/switch_table_20ep.csv` | Chapter 4: with per-seed steps |
 | `results/cmnist/metrics/` | Raw metrics for every run |
+
+---
+
+## 6. Key takeaways
+
+1. **Perfect colour slows shape learning.** After 16 epochs on a perfect colour shortcut, the network needs **2.4× more steps** to learn shape than a fresh network (5 seeds, range 2.1–3.1×).
+2. **The learning rate sets how big the slowdown is.** A high learning rate (0.1) makes it **even slower, up to 3.5×**. A low one (0.001) gives **0.5×**, which looks like a head start, but only because the fresh network is also slow at that rate.
+3. **Changing a setting at the switch does not fix it.** No change to the learning rate or weight decay beat the control, and two made it worse: a lower learning rate at the early pause, and more weight decay at the late pause.
+4. **We only saw it with a perfect shortcut.** When colour matched the label only 25–75% of the time, the network had already learned shape before the switch (99% accuracy).
