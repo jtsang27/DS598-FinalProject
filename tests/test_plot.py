@@ -653,30 +653,28 @@ def test_q1_skipped_without_data(tmp_path, capsys):
     assert "q1_main_effect.png skipped" in capsys.readouterr().out
 
 
-def test_q2_settings_heat_map_and_alpha(tmp_path):
+def test_q2_settings_heat_map(tmp_path):
     row07 = "resnet18_a1.0_lr0.01_wd0.0_bs64_seed0_color1.00"           # lr 0.01, wd 0, bs 64
     row18 = "resnet18_a1.0_lr0.1_wd0.001_bs256_seed0_color1.00"         # lr 0.1, wd 1e-3, bs 256
-    a05 = "resnet18_a0.5_lr0.05_wd0.0005_bs128_seed{}_color1.00"
     df = P._annotate(pd.concat(
         [_shape_run(row07 + "_N0ep", 2), _shape_run(row07 + "_N16ep", 4),
-         _shape_run(row18 + "_N0ep", 4), _shape_run(row18 + "_N16ep", 2),
-         *(_shape_run(a05.format(s) + f"_N{n}ep", 2 + n / 8) for s in (0, 1) for n in (0, 16))]))
+         _shape_run(row18 + "_N0ep", 4), _shape_run(row18 + "_N16ep", 2)]))
     assert P.plot_q2_settings(df, tmp_path).name == "q2_settings.png"
-    fig = P._draw_q2(*P._q2_data(df, P.load_sweep_rows()))
-    bs64, bs256, alpha = fig.axes[:3]
+    grids, _ = P._q2_data(df, P.load_sweep_rows())
+    fig = P._draw_q2(grids)
+    bs64, bs256 = fig.axes[:2]
+    assert len(fig.axes) == 3                                        # two heat maps + colorbar
     r07 = P.pair_ratio(df, "resnet18_a1.0_lr0.01_wd0.0_bs64_color1.00")[0]
     r18 = P.pair_ratio(df, "resnet18_a1.0_lr0.1_wd0.001_bs256_color1.00")[0]
     assert r07 > 1 > r18
     t64 = [t.get_text() for t in bs64.texts]
-    assert any(t.startswith(f"{r07:.2f}") for t in t64) and t64.count("not run") == 8
-    assert any(t.startswith(f"{r18:.2f}") for t in (t.get_text() for t in bs256.texts))
+    assert f"{r07:.2f}" in t64 and t64.count("not run") == 8 and "1 seed" in t64
+    assert f"{r18:.2f}" in [t.get_text() for t in bs256.texts]
     img = bs64.images[0]
     assert img.norm.vcenter == 0                                     # log2(ratio) centered at 1
     assert img.get_array()[1, 0] == pytest.approx(np.log2(r07))     # row lr 0.01, col wd 0
     assert np.ma.is_masked(img.get_array()[0, 0])
-    a = [t.get_text() for t in alpha.texts]
-    assert a.count("not run") == 2                                   # alpha 1 (Ref) and 2
-    assert any(t.startswith(f"{P.pair_ratio(df, P._alpha_setting(0.5))[0]:.2f}") for t in a)
+    assert not any("α" in t.get_text() for ax in fig.axes for t in ax.texts)
     assert fig._suptitle.get_text().startswith("Q2")
     P.plt.close(fig)
 

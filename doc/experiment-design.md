@@ -54,7 +54,7 @@ Follows the project proposal. Results and figures: [experiment-walkthrough.md](e
 | Figure | Answers | What it shows |
 |---|---|---|
 | `q1_main_effect.png` | Step 1 | Shape-test curves, fresh vs color-trained (Ref, 5 seeds), plus ratio vs color epochs N |
-| `q2_settings.png` | Step 2 | Ratio heat map, lr × weight decay, one panel per batch size, plus α bars |
+| `q2_settings.png` | Step 2 | Ratio heat map, lr × weight decay, one panel per batch size (α is in a table, not the figure) |
 | `q3_switch.png` | Step 3 | Steps to learn shape for each change, epoch-4 vs epoch-16 bars (mean ± spread over 5 seeds; hatched = control, no change), with the fresh level; plus final accuracy |
 | `q4_color_strength.png` | Step 4 | Ratio vs color strength (0.25 → 1.0) |
 

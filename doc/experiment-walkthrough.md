@@ -79,7 +79,7 @@ Each chapter answers the question the previous one raises.
 |---|---|---|---|
 | 1 | Does a perfect shortcut slow later learning? | – (the question) | – |
 | 2 | Does it? | **Yes, 2.4× slower**, but it still gets to 99% | `q1_main_effect.png`, `switch.png` |
-| 3 | What controls the size? | **Learning rate** (and batch norm) | `q2_settings_poster.png`, `sweep_shape.png` |
+| 3 | What controls the size? | **Learning rate** (and batch norm) | `q2_settings.png`, `sweep_shape.png` |
 | 4 | Can a change at the switch fix it? | **No** | `q3_switch.png` |
 | 5 | When does it happen at all? | **Only with a perfect shortcut** | `q4_color_strength.png`, `baseline.png` |
 
@@ -151,14 +151,14 @@ Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
 
 **Evidence:**
 
-![Q2: ratio by learning rate x weight decay (a), and by initial weight scale alpha (b)](../results/cmnist/q2_settings_poster.png)
+![Q2: slowdown ratio by learning rate x weight decay, batch 64 and 256](../results/cmnist/q2_settings.png)
 
 **How to read the figure:**
-- **Panel (a), each box = one setting.** The row is the learning rate, the column is the weight decay, and the number is that setting's **slowdown ratio** (steps for the color-trained model ÷ steps for a fresh model with the same setting). The left panel uses batch size 64, the right one 256.
+- **Each box = one setting.** The row is the learning rate, the column is the weight decay, and the big number is that setting's **slowdown ratio** (steps for the color-trained model ÷ steps for a fresh model with the same setting). The left map uses batch size 64, the right one 256.
 - **The colors show the direction.** White = 1 = same speed as a fresh model. **Blue = below 1**: the color-trained model learns shape *faster* (a head start). **Red = above 1**: it learns shape *slower*. The darker the box, the bigger the effect. Bold numbers marked "3 seeds" were repeated 3 times; the others were run once, so trust the bold ones more.
-- **Panel (b), starting weight size α.** Each dot is one seed's ratio; the bar is their average; the dashed line at 1 means no slowdown. All bars are above 1 (every α is slowed), but the dots of the three α values cover the same range, so α doesn't clearly change the slowdown.
+- **Read it top to bottom.** The top row (lr 0.001) is blue in every box, the middle row (lr 0.01) is near white, and the bottom row (lr 0.1) is mostly red. That is the main message: the learning rate decides the direction. Left to right (weight decay) there is no such steady change.
 
-*(Poster version of the figure; the plotting script's version is `q2_settings.png`.)*
+*(α, the starting weight size, is not in the figure: its seeds overlap, so it is shown only in the α table above.)*
 
 ![Shape test after the switch, one panel per settings row](../results/cmnist/sweep_shape.png)
 
@@ -167,7 +167,7 @@ Full grid (ratio; batch 64 / batch 256; **bold = 3 seeds**, the rest 1 seed):
 **How to explain it:**
 - **Learning rate works in both directions.** Read the heat maps top to bottom: lr 0.001 is blue in every cell (0.5–0.6: color training gives a *head start*), lr 0.01 is near 1, and lr 0.1 is mostly red (2.2–3.5: *slower*). The same pattern appears at batch 64 and 256, so the learning rate decides whether color training helps or hurts.
 - **Why lr 0.001 looks like a head start:** the color-trained model needs about 175 steps at both lr 0.001 and lr 0.05; what changes is the fresh model, which is slow at lr 0.001 (about 330 steps vs 58). So a low learning rate does not "protect" the color-trained model; it makes the fresh comparison slow.
-- **Weight decay and α have no consistent direction.** Left to right (weight decay), the colors don't change the same way in every row: 2.1 at lr 0.01 and 0.7 at lr 0.1 break any pattern. In panel (b) the α dots overlap the Ref dots (α = 0.5: 1.6–3.2; α = 1: 2.1–3.1; α = 2: 1.8–4.3), so neither "more" nor "less" slowdown can be claimed.
+- **Weight decay and α have no consistent direction.** Left to right (weight decay), the colors don't change the same way in every row: 2.1 at lr 0.01 and 0.7 at lr 0.1 break any pattern. In the α table the per-seed ratios overlap the Ref ones (α = 0.5: 1.6–3.2; α = 1: 2.1–3.1; α = 2: 1.8–4.3), so neither "more" nor "less" slowdown can be claimed.
 
 **What this means for our proposal:**
 
@@ -385,7 +385,8 @@ Use the color models from Milestone 1 with color strength 0.25, 0.50 and 0.75 (2
 | File | What |
 |---|---|
 | `results/cmnist/q1_main_effect.png` … `q4_color_strength.png` | One figure per chapter (2–5) |
-| `results/cmnist/q2_settings_poster.png` | Poster version of the Chapter 3 figure (rounded heat map; α bars with seed dots) |
+| `results/cmnist/q2_settings.png` | Chapter 3 figure: slowdown ratio heat map, learning rate × weight decay, batch 64 and 256 |
+| `results/cmnist/q2_settings_poster.png` | Older poster version (heat map plus α panel) |
 | `results/cmnist/baseline.png`, `switch.png`, `switch_simple_N8.png`, `branch_N8.png` | Milestone 1–2 figures |
 | `results/cmnist/sweep_shape.png`, `sweep_loss.png` | One panel per settings row |
 | `results/cmnist/plasticity_table_20ep.csv` | Chapter 2: ratio by N |

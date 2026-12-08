@@ -925,15 +925,16 @@ def _q2_data(df: pd.DataFrame, rows: pd.DataFrame):
 
 def plot_q2_settings(df: pd.DataFrame, out_dir: Path, rows: pd.DataFrame | None = None
                      ) -> Path | None:
-    """Ratio heat map lr x weight decay per batch size (settings rows), plus alpha bars."""
+    """Ratio heat map, learning rate x weight decay, one panel per batch size (settings rows).
+
+    Alpha is left out of the figure (its seeds overlap); it is reported as a table."""
     if rows is None:
         rows = load_sweep_rows() if SWEEP_ROWS.exists() else pd.DataFrame()
-    grids, alpha = _q2_data(df, rows)
-    if (all(np.isnan(g).all() for g, _ in grids.values())
-            and all(np.isnan(r) for r, _ in alpha.values())):
-        _skip("q2_settings.png", "no settings row or alpha run has both N = 0 and N = 16")
+    grids, _ = _q2_data(df, rows)
+    if all(np.isnan(g).all() for g, _ in grids.values()):
+        _skip("q2_settings.png", "no settings row has both N = 0 and N = 16")
         return None
-    return _save(_draw_q2(grids, alpha), Path(out_dir) / "q2_settings.png")
+    return _save(_draw_q2(grids), Path(out_dir) / "q2_settings.png")
 
 
 def _ratio_norm(values):
@@ -944,61 +945,54 @@ def _ratio_norm(values):
     return TwoSlopeNorm(vmin=-lim, vcenter=0.0, vmax=lim), lim
 
 
-def _draw_q2(grids: dict, alpha: dict):
+Q2_LR_LABELS = {0.001: "0.001\n(low)", 0.01: "0.01", 0.1: "0.1\n(high)"}
+
+
+def _draw_q2(grids: dict):
     cmap = plt.get_cmap("RdBu_r").with_extremes(bad="#eeeeee")
-    everything = [x for g, _ in grids.values() for x in g.ravel()] + [r for r, _ in alpha.values()]
-    norm, lim = _ratio_norm(everything)
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.6), layout="constrained",
-                             gridspec_kw={"width_ratios": [1, 1, 0.85]})
+    norm, lim = _ratio_norm([x for g, _ in grids.values() for x in g.ravel()])
+    fig, axes = plt.subplots(1, len(Q2_BATCHES), figsize=(15, 6.4), layout="constrained")
     im = None
-    for ax, bs in zip(axes[:2], Q2_BATCHES):
+    for ax, bs in zip(axes, Q2_BATCHES):
         ratio, seeds = grids[bs]
         with np.errstate(divide="ignore", invalid="ignore"):
             logr = np.ma.masked_invalid(np.log2(ratio))
-        im = ax.imshow(logr, cmap=cmap, norm=norm)
+        im = ax.imshow(logr, cmap=cmap, norm=norm, aspect="auto")
         for i in range(len(Q2_LRS)):
             for j in range(len(Q2_WDS)):
                 if np.isfinite(ratio[i, j]):
-                    dark = abs(np.log2(ratio[i, j])) > 0.6 * lim
-                    ax.text(j, i, f"{ratio[i, j]:.2f}\n{seeds[i, j]} seed"
-                            + ("s" if seeds[i, j] != 1 else ""), ha="center", va="center",
-                            fontsize=10, color="white" if dark else "black")
+                    r, k = ratio[i, j], seeds[i, j]
+                    dark = abs(np.log2(r)) > 0.6 * lim
+                    ax.text(j, i - 0.08, f"{r:.2f}", ha="center", va="center", fontsize=20,
+                            fontweight="bold" if k > 1 else "normal",
+                            color="white" if dark else "black")
+                    ax.text(j, i + 0.25, f"{k} seed" + ("s" if k != 1 else ""),
+                            ha="center", va="center", fontsize=11,
+                            color="white" if dark else "#333333")
                 else:
-                    ax.text(j, i, "not run", ha="center", va="center", fontsize=8,
+                    ax.text(j, i, "not run", ha="center", va="center", fontsize=11,
                             color="gray")
         ax.set_xticks(range(len(Q2_WDS)))
-        ax.set_xticklabels(["0", "1e-4", "1e-3"])
+        ax.set_xticklabels(["0 (off)", "1e-4", "1e-3"], fontsize=12)
         ax.set_yticks(range(len(Q2_LRS)))
-        ax.set_yticklabels([str(v) for v in Q2_LRS])
-        ax.set_xlabel("weight decay")
-        ax.set_ylabel("learning rate")
-        ax.set_title(f"batch size {bs}", fontsize=10)
-    ticks = [t for t in range(-int(lim), int(lim) + 1)]
-    cb = fig.colorbar(im, ax=list(axes[:2]), ticks=ticks, shrink=0.85, pad=0.02)
-    cb.ax.set_yticklabels([f"{2.0 ** t:g}" for t in ticks])
-    cb.set_label("ratio (log scale; red = color slowed shape learning)")
-    ax = axes[2]
-    for k, a in enumerate(ALPHAS):
-        r, seeds = alpha[a]
-        if np.isfinite(r):
-            ax.bar(k, r, color=cmap(norm(np.log2(r))), edgecolor="black", lw=0.6)
-            ax.text(k, r, f"{r:.2f}\n{len(seeds)} seed" + ("s" if len(seeds) != 1 else ""),
-                    ha="center", va="bottom", fontsize=9)
-        else:
-            ax.bar(k, 0, color="none", edgecolor="gray", ls="--")
-            ax.text(k, 0.05, "not run", ha="center", va="bottom", fontsize=9, color="gray")
-    ax.axhline(1, color="black", ls="--", lw=1)
-    ax.set_xticks(range(len(ALPHAS)))
-    ax.set_xticklabels([f"α = {a:g}" + (" (Ref)" if a == 1.0 else "") for a in ALPHAS])
-    top = max([r for r, _ in alpha.values() if np.isfinite(r)] + [1.0])
-    ax.set_ylim(0, top * 1.3)
-    ax.set_ylabel("ratio")
-    ax.set_title("initial weight scale α (Ref: lr 0.05, wd 5e-4, batch 128)", fontsize=10)
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.suptitle("Q2: Do learning rate, weight decay and α (initial weight scale) change "
-                 "the slowdown?", fontsize=12)
-    fig.text(0.5, -0.03, RATIO_NOTE + "; same settings before and after the switch",
-             ha="center", fontsize=8, color="#444444")
+        ax.set_yticklabels([Q2_LR_LABELS.get(v, str(v)) for v in Q2_LRS], fontsize=12)
+        ax.set_xlabel("weight decay", fontsize=13)
+        ax.set_ylabel("learning rate", fontsize=13)
+        ax.set_title(f"batch size {bs}", fontsize=14)
+        ax.set_xticks(np.arange(-0.5, len(Q2_WDS)), minor=True)
+        ax.set_yticks(np.arange(-0.5, len(Q2_LRS)), minor=True)
+        ax.grid(which="minor", color="white", lw=3)
+        ax.tick_params(which="minor", length=0)
+        ax.spines[:].set_visible(False)
+    ticks = list(range(-int(lim), int(lim) + 1))
+    cb = fig.colorbar(im, ax=list(axes), ticks=ticks, shrink=0.9, pad=0.02, aspect=25)
+    cb.ax.set_yticklabels([f"{2.0 ** t:g}" + ("  same speed" if t == 0 else "")
+                           for t in ticks], fontsize=11)
+    cb.set_label("ratio:  blue < 1 = head start,  red > 1 = slower", fontsize=12)
+    fig.suptitle("Q2: The learning rate decides the direction: low lr = head start (blue), "
+                 "high lr = slower (red)", fontsize=15)
+    fig.text(0.5, -0.04, RATIO_NOTE + "; same settings before and after the switch. "
+             "Bold = repeated with 3 seeds.", ha="center", fontsize=10, color="#444444")
     return fig
 
 
