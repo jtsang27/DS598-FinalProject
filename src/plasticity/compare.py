@@ -1,7 +1,7 @@
 """Compare pause-and-switch interventions with the control at the colour -> shape switch.
 
     python -m plasticity.compare --roots /projectnb/ds598ns/projects/Team2project \
-        /projectnb/ds598ns/projects/jtsang27_runs --epochs 20
+        /projectnb/ds598ns/projects/<other_runs_dir> --epochs 20
 
 Arms are the reference setting (control: same lr / wd after the switch) and every Phase-2
 override of it found in the logs (run ids ``..._p2lr<x>_N<n>ep``, ``..._p2wd<x>_N<n>ep``).

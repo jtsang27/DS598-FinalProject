@@ -1,6 +1,6 @@
 # Our experiment and what we found, step by step
 
-*DS598 Team 2 · 8 Dec 2026 · all runs finished. This document explains **what** we did, **why**, and **what we found**, with the figure behind every finding. Settings, run tables and commands are in [experiment-handoff.md](experiment-handoff.md); the plan is in [experiment-design.md](experiment-design.md).*
+*DS598 Team 2 · 8 Dec 2026 · all runs finished. This document explains **what** we did, **why**, and **what we found**, with the figure behind every finding. How to run everything is in the [README](../README.md); the proposal is summarized in [proposal-summary.md](proposal-summary.md).*
 
 **Contents**
 1. The idea in one minute

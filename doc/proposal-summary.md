@@ -108,7 +108,7 @@
 
 ---
 
-## Statistics team (Thura)
+## Statistics team
 
 **Measured at each saved copy:**
 - **Order-specific:**
@@ -142,18 +142,7 @@
 
 ## Where we are now
 
-- **Built:** training scripts on BU's SCC, with checkpoints, logs and plots.
-  - Code: `src/`, `jobs/`
-  - How to run: `README.md`
-- **Run 1 (CIFAR-10, fresh ResNet18, seed 0): done.**
-  - Up to about step 128: real, Gaussian-clone and order-1 fake accuracy rise together.
-  - After that: real keeps climbing to 87–90%, order-1 drops to chance, and the Gaussian clone settles around 30–36%.
-- **Colored MNIST (Phase 1 → Phase 2, N = 0, 1, 2, 4, 8, 16, seeds 0 and 1): submitted.**
-- **Not built yet:**
-  - the CIFAR blur test;
-  - the MNIST → CIFAR real-vs-fake branching;
-  - onset experiments;
-  - the full α / learning-rate / weight-decay sweep.
+- **All experiments are finished.** Results: [experiment-walkthrough.md](experiment-walkthrough.md); summary and how to run: [README](../README.md).
 
 ---
 
@@ -170,4 +159,4 @@
 
 - Code: <https://github.com/jtsang27/DS598-FinalProject>
 - Shared SCC folder: `/projectnb/ds598ns/projects/Team2project`
-- More detail: `doc/experiment-plan.md` (plain English) and `doc/technical-design.md`
+- More detail: `doc/experiment-walkthrough.md` (results) and `doc/technical-design.md` (code)

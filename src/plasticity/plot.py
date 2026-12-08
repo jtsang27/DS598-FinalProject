@@ -1202,7 +1202,7 @@ def _draw_q4(data: dict):
 
 
 def question_figures(df: pd.DataFrame, fig_dir: Path) -> list[Path]:
-    """The four question figures that have data (see doc/experiment-design.md)."""
+    """The four question figures that have data (see doc/experiment-walkthrough.md)."""
     out = []
     for fn in (plot_q1_main_effect, plot_q2_settings, plot_q3_switch, plot_q4_color_strength):
         path = fn(df, fig_dir)

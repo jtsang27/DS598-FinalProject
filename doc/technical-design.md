@@ -76,15 +76,12 @@ Colored-MNIST test sets, evaluated in both phases:
 
 ## 3. Constraints
 
-- **SCC access:** every new SSH connection needs the user's password and a Duo push.
-  Claude can't type into the user's own terminal tab. Running jobs therefore needs
-  either (a) the user running the commands Claude gives, or (b) a one-time SSH
-  connection-sharing setup in `~/.ssh/config`, made only with the user's OK. This is
-  decided at implementation time and does not change the code.
+- **SCC access:** SCC login uses two-factor authentication, so jobs are submitted by a
+  team member from their own SSH session.
 - **SCC is a batch system (SGE).** GPU work runs through `qsub` job files with
   `-P ds598ns` and `-l gpus=1`, never on the login node. Module names, available GPU
   types and the project's storage quota must be checked on SCC before the first job.
-- **Location:** `/projectnb/ds598ns/projects/Team2project/`, owned by maxineyu, group
+- **Location:** `/projectnb/ds598ns/projects/Team2project/`, owned by the project lead, group
   `ds598ns` (the whole class) with read access. Teammates can read everything there but
   cannot write; they save their own results in their own folders.
 - **Code lives in the team GitHub repo** (`jtsang27/DS598-FinalProject`).
@@ -109,8 +106,7 @@ Colored-MNIST test sets, evaluated in both phases:
 ```
 /projectnb/ds598ns/projects/Team2project/     = clone of the team GitHub repo
   README.md
-  doc/           experiment-plan.md (plain English) + technical-design.md (this file)
-  colab/         the Colab reproduction notebook
+  doc/           experiment-walkthrough.md (results), proposal-summary.md, technical-design.md (this file)
   src/ configs/ jobs/ tests/   the code (5.2), tracked in git
   env/           Python virtual environment              (not in git)
   data/          downloads (CIFAR-10, MNIST) and generated test sets, saved once
@@ -215,7 +211,7 @@ Command-line flags override config values (for the later sweep).
   seeds. A flag (`--save-schedule dense|sparse`) switches between the two.
 - **Full state** (weights + optimizer + RNG states) is saved at each Phase-1 duration N,
   at the end of every run, and every 2 hours. A teammate can continue training exactly
-  from these (e.g. Thura's interventions), and a job that hits its time limit resumes
+  from these (e.g. the statistics team's interventions), and a job that hits its time limit resumes
   from the latest one.
 - Before the first job, check the project quota (`pquota`). If ≈ 12 GB doesn't fit,
   thin the half-epoch and every-N-epoch saves first, never the log-spaced ones.

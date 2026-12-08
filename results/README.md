@@ -1,4 +1,6 @@
-# Results (updated 4 Dec 2026)
+# Results
+
+> **Final results are in [doc/experiment-walkthrough.md](../doc/experiment-walkthrough.md).** The notes below are the 4 Dec run log (judged at 40 shape epochs, so ratios differ slightly from the final 20-epoch numbers, e.g. 2.94 vs 2.96).
 
 Copies of the figures and `metrics.csv` logs from the SCC runs. The checkpoints themselves are on the SCC only, in `/projectnb/ds598ns/projects/Team2project/checkpoints/`.
 
@@ -16,7 +18,7 @@ All runs: ResNet18, SGD lr 0.05 (constant), weight decay 5e-4, batch size 128, �
 
 ## Run 2: Colored MNIST, color phase → random colors (`cmnist/`)
 
-- Seeds 0–4 (seeds 2–4 run by Jonathan; their own figures are in `cmnist/seeds234/`).
+- Seeds 0–4 (seeds 2–4 were run separately; their own figures are in `cmnist/seeds234/`).
 - **Phase 1:** 16 epochs with color always matching the digit.
 - **Phase 2:** 40 epochs with random colors (first 20, then continued to 40 on 3 Dec), branched after N = 0, 1, 2, 4, 8, 16 Phase-1 epochs. N = 0 is the control: a fresh network.
 - **Phase 1:**
@@ -47,7 +49,7 @@ Judged at 20 epochs, N = 16 is 2.96 (`plasticity_table_20ep.csv`). With seeds 0�
   - `plasticity_table.csv`: the table above.
   - `plasticity_table_20ep.csv`: the same table judged at 20 shape epochs; it did not change when the runs were extended to 40.
   - `flatness.csv`: is each run's loss flat? After the switch (rule B), 25 of 30 reference runs are flat at 20 epochs and 25 of 30 at 40. Every failure is a jump in the shape-test loss (limit 2× the median); the largest is 5.9× (seed 1, N = 8). The settings rows are in this file too.
-  - `sweep_table.csv`: the settings table (Ref at 40 epochs; `sweep_table_20ep.csv` judges every row at 20, use that one to compare). Rows 01, 03–06, 09–12 and 15–18 have results (seed 0); a blank ratio means not run yet, or N = 0 unstable. Explained in `doc/settings-results.md`.
+  - `sweep_table.csv`: the settings table (Ref at 40 epochs; `sweep_table_20ep.csv` judges every row at 20, use that one to compare). Rows 01, 03–06, 09–12 and 15–18 have results (seed 0); a blank ratio means not run yet, or N = 0 unstable. Explained in `doc/experiment-walkthrough.md` (Chapter 3).
   - `sweep_shape.png`, `sweep_loss.png`: one panel per settings row, shape test and training loss after the switch, N = 0 vs N = 16.
 - **Caveats:**
   - Settings rows have 1 seed each.

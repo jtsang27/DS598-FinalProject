@@ -82,7 +82,7 @@ mkdir -p /tmp/ds598/logs && ln -s "$PWD/results/cmnist/metrics" /tmp/ds598/logs/
 PYTHONPATH=src python -m plasticity.plot --root /tmp/ds598 --experiment cmnist
 ```
 
-Figures are written to `/tmp/ds598/figures/cmnist/`. Run the plotting tests with:
+Figures are written to `/tmp/ds598/figures/cmnist/`. Add `--max-phase2-epochs 20` to also write the 20-epoch tables (`*_20ep.csv`). Run the plotting tests with:
 
 ```bash
 PYTHONPATH=src python -m pytest -q --noconftest tests/test_plot.py
@@ -110,24 +110,18 @@ qsub jobs/smoke.qsub          # ~5 min check: tests + short runs
 | Change a setting at the switch | `cmnist_intervene.qsub` via `submit_switch.sh` | `bash jobs/submit_switch.sh --list`, then `--go` |
 | Colour strength 0.25 / 0.5 / 0.75 | `cmnist_color_strength.qsub` | `qsub -v COLOR=0.25,SEED=0 jobs/cmnist_color_strength.qsub` |
 | Mixed-colour baselines (no switch) | `cmnist_baselines.qsub` | `qsub jobs/cmnist_baselines.qsub` |
+| Extend shape phase from 20 to 40 epochs | `cmnist_extend.qsub` | `qsub jobs/cmnist_extend.qsub` |
+| Long colour phase (64 epochs, optional) | `cmnist_long.qsub` | `qsub jobs/cmnist_long.qsub` |
 | CIFAR-10 fresh run (sanity check) | `cifar_fresh.qsub` | `qsub -v SEEDS="0 1" jobs/cifar_fresh.qsub` |
 
 **Tips:**
 - **Avoid Blackwell GPUs** (scc-701/702/703/708, scc-b0*): the environment's torch build does not support them. Add `-l "h=!scc-701*&!scc-702*&!scc-703*&!scc-708*&!scc-b0*"` to `qsub`.
 - **1-GPU jobs start much sooner** than 2-GPU jobs: use `-l gpus=1` where the job file allows it.
+- **Permissions:** job scripts use `umask 002` so the team can write each other's files; add `umask 002` to your `~/.bashrc` too. Add new runs; never delete someone else's.
+- **Disk space:** check `df -h .` first; one settings row (3 trainings) uses about 4 GB.
 - **Check before resubmitting:** `qstat -u $USER`. Two jobs on the same run would write duplicate rows.
 - **Resuming:** resubmit the same command; each run continues from its latest checkpoint, and finished runs exit at once.
 - **Output:** job logs in `logs/sge/`, metrics in `logs/<experiment>/<run_id>/metrics.csv`, figures in `figures/<experiment>/`, checkpoints in `checkpoints/<experiment>/<run_id>/`.
-
----
-
-## Colab notebook
-
-| Notebook | What it does |
-|---|---|
-| [00 · Reproduce features-across-time](colab/00_reproduce_features_across_time.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/jtsang27/DS598-FinalProject/blob/main/colab/00_reproduce_features_across_time.ipynb) | Trains ConvNeXt on real CIFAR-10 and on its Gaussian clone, and plots accuracy on the real and fake test sets over training. |
-
-In Colab: **Runtime → Change runtime type → GPU**, then run all cells. `colab/patch_fat.py` makes the original training script run on one Colab GPU.
 
 ---
 
@@ -135,14 +129,13 @@ In Colab: **Runtime → Change runtime type → GPU**, then run all cells. `cola
 
 ```
 README.md
-doc/        results walkthrough, proposal summary, experiment design and handoff
+doc/        results walkthrough, proposal summary, technical design
 results/    final figures, result tables and raw metrics (results/cmnist/)
 src/        ResNet-18 training and plotting code (package: plasticity)
 configs/    run settings (configs/sweep_rows.csv = the settings grid)
 jobs/       SCC job files and submit scripts
 tests/      pytest tests
 probe/      planned probes (not run yet)
-colab/      Colab reproduction of features-across-time
 data/ checkpoints/ logs/ figures/   SCC only, not in git
 ```
 
@@ -152,6 +145,4 @@ data/ checkpoints/ logs/ figures/   SCC only, not in git
 |---|---|
 | [doc/experiment-walkthrough.md](doc/experiment-walkthrough.md) | **Start here.** The whole result as one story, with figures and methods |
 | [doc/proposal-summary.md](doc/proposal-summary.md) | The research proposal in short bullets |
-| [doc/experiment-design.md](doc/experiment-design.md) | The plan: which runs answer which proposal question |
-| [doc/experiment-handoff.md](doc/experiment-handoff.md) | Settings, run tables and commands |
 | [doc/technical-design.md](doc/technical-design.md) | Code design details |
