@@ -775,6 +775,8 @@ ALPHAS = (0.5, 1.0, 2.0)
 SWITCH_CHANGES = (("unchanged", ""), ("lr → 0.1", "_p2lr0.1"), ("wd → 5e-3", "_p2wd0.005"),
                   ("lr → 0.01", "_p2lr0.01"), ("wd → 0", "_p2wd0.0"))
 SWITCH_NS = (4, 16)
+# figure labels for SWITCH_CHANGES (the tables keep the short names)
+Q3_LABELS = {"unchanged": "control\n(no change)"}
 SWITCH_COLORS = {4: "#e3953b", 16: "#7b5ea7"}
 COLOR_STRENGTHS = (0.25, 0.5, 0.75, 1.0)
 _SWITCH_COLUMNS = ["change", "N", "seeds", "steps_fixed", "recovery_pct", "own_fresh_steps",
@@ -1091,8 +1093,9 @@ def plot_q3_switch(df: pd.DataFrame, out_dir: Path) -> Path | None:
 
 
 def _draw_q3(table: pd.DataFrame):
-    """A: steps to the target per seed (bar = mean, line = 1 SD, dots = seeds), every change
-    and both pauses, with the fresh-model level. B: final shape accuracy."""
+    """A: steps to the target per seed (bar = mean over seeds, line = 1 SD), every change and
+    both pauses, with the fresh-model level; the "unchanged" runs are drawn as the hatched
+    "control (no change)" bars. B: final shape accuracy."""
     t = table.set_index(["change", "N"])
     names = [name for name, _ in SWITCH_CHANGES]
     fig, (steps_ax, acc_ax) = plt.subplots(1, 2, figsize=(14, 4.8),
@@ -1102,6 +1105,7 @@ def _draw_q3(table: pd.DataFrame):
              if n in t.index.get_level_values("N")}
     for j, n in enumerate(SWITCH_NS):
         label = f"pause at epoch {n}" + (f" (seeds {seeds[n]})" if n in seeds else "")
+        labelled = False  # put the legend entry on a plain (not hatched) bar
         for i, name in enumerate(names):
             x = i + (j - 0.5) * width
             if (name, n) not in t.index:
@@ -1110,23 +1114,24 @@ def _draw_q3(table: pd.DataFrame):
                 continue
             row = t.loc[(name, n)]
             m, sd = row["seed_steps_mean"], row["seed_steps_sd"]
+            hatch = "//" if name == "unchanged" else None  # the control
+            leg = None
+            if hatch is None and not labelled:
+                leg, labelled = label, True
             steps_ax.bar(x, m, width, color=SWITCH_COLORS[n], edgecolor="black", lw=0.5,
-                         yerr=sd if np.isfinite(sd) else None, capsize=3,
-                         label=label if i == 0 else None)
-            pts = [float(v) for v in str(row["seed_steps"]).split() if v != "nan"]
-            steps_ax.scatter(np.full(len(pts), x) + np.linspace(-0.08, 0.08, len(pts)), pts,
-                             s=9, color="black", zorder=3)
-            steps_ax.text(x, m + (sd if np.isfinite(sd) else 0), f"{m:.0f}", ha="center",
-                          va="bottom", fontsize=8)
+                         hatch=hatch, yerr=sd if np.isfinite(sd) else None, capsize=3,
+                         label=leg)
+            steps_ax.text(x, m + (sd if np.isfinite(sd) else 0) + 3, f"{m:.0f}",
+                          ha="center", va="bottom", fontsize=8)
             acc_ax.bar(x, 100 * row["seed_final_acc"], width, color=SWITCH_COLORS[n],
-                       edgecolor="black", lw=0.5, label=label if i == 0 else None)
+                       edgecolor="black", lw=0.5, hatch=hatch, label=leg)
     ref = float(table["ref_fresh_seed_mean"].iloc[0]) if len(table) else float("nan")
     if np.isfinite(ref):
         steps_ax.axhline(ref, color="black", ls="--", lw=1,
                          label=f"fresh model (no color phase): {ref:.0f}")
     for ax in (steps_ax, acc_ax):
         ax.set_xticks(range(len(names)))
-        ax.set_xticklabels(names)
+        ax.set_xticklabels([Q3_LABELS.get(name, name) for name in names])
         ax.spines[["top", "right"]].set_visible(False)
     hi = np.nanmax((t["seed_steps_mean"] + t["seed_steps_sd"].fillna(0)).to_numpy(dtype=float))
     steps_ax.set_ylim(0, hi * 1.3)
@@ -1140,9 +1145,9 @@ def _draw_q3(table: pd.DataFrame):
                  "Does an earlier pause recover more?", fontsize=12)
     fig.text(0.5, -0.04, "Ref color phase (lr 0.05, wd 5e-4, batch 128); one setting changed "
              f"for the shape phase, {STANDARD_EPOCHS} shape epochs. Each seed is judged against "
-             "90% of its own fresh model's final shape accuracy.\nBar = mean over seeds, "
-             "line = ±1 SD, dots = single seeds. A change helps if its bar is clearly below "
-             "'unchanged' at the same pause.", ha="center", fontsize=8, color="#444444")
+             "90% of its own fresh model's final shape accuracy.\nControl = the colour-trained model "
+             "switched with its original settings. Bar = mean over 5 seeds, line = ±1 SD. "
+             "A change helps only if its bar is clearly below the control at the same pause.", ha="center", fontsize=8, color="#444444")
     fig.tight_layout()
     return fig
 

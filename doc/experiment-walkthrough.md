@@ -184,7 +184,7 @@ We took the Ref color model, paused it **early (epoch 4)** or **late (epoch 16)*
 
 ![Q3: steps to learn shape for each change, pause at epoch 4 and 16](../results/cmnist/q3_switch.png)
 
-*A: bars = mean steps, lines = ±1 SD, dots = single seeds; dashed line = fresh model. A change helps only if its bar is clearly below "unchanged" at the same pause. B: final shape accuracy.*
+*A: bars = mean steps over 5 seeds, lines = ±1 SD; dashed line = fresh model. The hatched bars are the **control**: the colour-trained model switched with its original settings (no change). A change helps only if its bar is clearly below the control at the same pause. B: final shape accuracy.*
 
 **What it shows:**
 - **None of the 4 changes is faster than "nothing changed."** Two are slower.

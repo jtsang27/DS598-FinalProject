@@ -740,7 +740,9 @@ def test_q3_switch_figure_and_csv(tmp_path):
     assert any(l.startswith("fresh model") for l in labels)
     csv_row = csv.set_index(["change", "N"]).loc[("wd → 0", 4)]
     assert csv_row["seed_steps_mean"] == pytest.approx(csv_row["steps_fixed"], rel=1e-6)
-    assert "unchanged" in [t.get_text() for t in steps.get_xticklabels()]  # a bar, not a line
+    assert "control\n(no change)" in [t.get_text() for t in steps.get_xticklabels()]
+    assert not [c for c in steps.collections
+                if type(c).__name__ == "PathCollection"]  # no per-seed dots (scatter)
     assert fig._suptitle.get_text().startswith("Q3")
     P.plt.close(fig)
 
