@@ -1,0 +1,49 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_base
+# Mixed-color baselines B2, B3, B4 (fresh networks, no switch): 20 epochs, one mix after another,
+# one seed per GPU. B1 and B5 are already done (Phase 1 runs; N = 0 branches).
+# Submit: qsub jobs/cmnist_baselines.qsub                        (seeds 0 1)
+#         qsub -v SEEDS="2 3" jobs/cmnist_baselines.qsub         (other seeds, at most 2)
+# Resubmit the same command to resume.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 002
+export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
+nvidia-smi -L
+# Use the GPUs the scheduler assigned (CUDA_VISIBLE_DEVICES, e.g. "2,3"); default 0,1.
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+SCHEDULE=${SCHEDULE:-dense}
+read -r -a ITEMS <<< "${SEEDS:-0 1}"
+if [ "${#ITEMS[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#ITEMS[@]} GPUs but only ${#GPUS[@]} assigned (${GPUS[*]})" >&2
+  exit 2
+fi
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+baselines() {  # seed, GPU
+  local c
+  for c in 0.75 0.50 0.25; do
+    CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase1.json \
+        --color-corr "$c" --phase1-epochs 20 --seed "$1" --save-schedule "$SCHEDULE" --num-workers 3 \
+        || return
+  done
+}
+pids=()
+for i in "${!ITEMS[@]}"; do
+  baselines "${ITEMS[$i]}" "${GPUS[$i]}" &
+  pids+=($!)
+done
+wait_all
+# Plots read every log, so this may draw partial data while other jobs are still running.
+python -m plasticity.plot --root . --experiment cmnist || true

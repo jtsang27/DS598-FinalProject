@@ -1,0 +1,71 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_colstr
+# Step 4 (color strength): shape phase (Phase 2, random colors, 20 epochs) from the existing
+# color-phase runs with a weaker color cue,
+#   resnet18_a1.0_lr0.05_wd0.0005_bs128_seed{0,1}_color{0.25,0.50,0.75}_p1ep20
+# (Ref settings, 20 color epochs, dense saves). Phase 1 is not retrained. Each job runs N = 0
+# and N = 16 side by side, one per GPU; the ratio compares them (same color strength).
+# Run ids: <phase-1 run id>_N0ep and _N16ep. Shape test = color_random, as for every run.
+#
+# One (COLOR, SEED) per job:
+#   qsub -v COLOR=0.25,SEED=0 jobs/cmnist_color_strength.qsub
+# or all 6 as an array (task -> COLORS x SEEDS, colors outermost):
+#   qsub -t 1-6 jobs/cmnist_color_strength.qsub
+# Resubmit the same command to resume; finished runs exit immediately.
+#
+# Branch points: Phase 2 loads checkpoints/cmnist/<phase-1 run id>/step_000000000.pt (N = 0)
+# and step_000007488.pt (N = 16: 16 epochs x 468 steps at batch 128). The dense Phase-1
+# schedule saves every half epoch, so both were written (the sparse one would also keep epoch
+# 16). The job checks they are still there before starting and stops with a message if not.
+# N = 0 starts from the same seed's initial weights as the Ref N = 0 run and sees the same
+# Phase-2 batches, so it should reproduce Ref N = 0 (a sanity check, cheap to run).
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 002
+export OMP_NUM_THREADS=4   # two runs share the 8 requested cores
+nvidia-smi -L
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+
+EPOCHS=${EPOCHS:-20}
+if [ -z "${COLOR:-}" ] || [ -z "${SEED:-}" ]; then
+  read -r -a COLOR_LIST <<< "${COLORS:-0.25 0.50 0.75}"
+  read -r -a SEED_LIST <<< "${SEEDS:-0 1}"
+  t=$(( ${SGE_TASK_ID:?set COLOR and SEED, or submit as an array job (-t 1-6)} - 1 ))
+  if [ "$t" -ge $(( ${#COLOR_LIST[@]} * ${#SEED_LIST[@]} )) ]; then
+    echo "task $SGE_TASK_ID out of range" >&2; exit 2
+  fi
+  COLOR=${COLOR_LIST[$(( t / ${#SEED_LIST[@]} ))]}
+  SEED=${SEED_LIST[$(( t % ${#SEED_LIST[@]} ))]}
+fi
+COLOR=$(printf '%.2f' "$COLOR")   # run ids write color_corr with 2 decimals
+P1=resnet18_a1.0_lr0.05_wd0.0005_bs128_seed${SEED}_color${COLOR}_p1ep20
+echo "color $COLOR, seed $SEED, phase 1: $P1"
+for f in step_000000000.pt step_000007488.pt; do
+  if [ ! -f "checkpoints/cmnist/$P1/$f" ]; then
+    echo "missing branch checkpoint checkpoints/cmnist/$P1/$f: cannot branch Phase 2" >&2
+    exit 2
+  fi
+done
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+pids=()
+i=0
+for n in 0 16; do
+  CUDA_VISIBLE_DEVICES=${GPUS[$i]} python -m plasticity.train --config configs/cmnist_phase2.json \
+      --seed "$SEED" --color-corr "$COLOR" --phase1-epochs 20 --branch-n "$n" \
+      --save-schedule sparse --num-workers 3 --phase2-epochs "$EPOCHS" &
+  pids+=($!)
+  i=$((i + 1))
+done
+wait_all

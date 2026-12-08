@@ -1,0 +1,56 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=3
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_alpha
+# Step 2a (initial weight scale alpha): Ref settings (lr 0.05, wd 5e-4, batch 128, 16 color
+# epochs) with every Conv/Linear weight scaled by ALPHA at init. Per seed: color phase, then
+# shape phase from N = 0 and from N = 16. One seed per GPU (default seeds 0 1 2, 3 GPUs).
+#   qsub -v ALPHA=0.5 jobs/cmnist_alpha.qsub
+#   qsub -v ALPHA=2.0 jobs/cmnist_alpha.qsub
+#   qsub -l gpus=1 -v ALPHA=2.0,SEEDS=2 jobs/cmnist_alpha.qsub      (one seed)
+# Run ids: resnet18_a<ALPHA>_lr0.05_wd0.0005_bs128_seed<s>_color1.00[_N0ep|_N16ep].
+# Phase 1 uses the sparse schedule (epochs 0, 1, 2, 4, 8, 16 are kept: enough to branch).
+# 16 + 2 x 20 epochs per seed may not fit in one 2-hour job: resubmit the same command to
+# resume; finished runs exit immediately.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 002
+nvidia-smi -L
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1,2}"
+echo "assigned GPUs: ${GPUS[*]}"
+
+ALPHA=${ALPHA:?set ALPHA, e.g. qsub -v ALPHA=0.5 jobs/cmnist_alpha.qsub}
+SCHEDULE=${SCHEDULE:-sparse}
+EPOCHS=${EPOCHS:-20}
+read -r -a SEED_ARR <<< "${SEEDS:-0 1 2}"
+if [ "${#SEED_ARR[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#SEED_ARR[@]} GPUs but only ${#GPUS[@]} assigned (${GPUS[*]});" \
+       "submit with -l gpus=${#SEED_ARR[@]}" >&2
+  exit 2
+fi
+export OMP_NUM_THREADS=$(( ${NSLOTS:-8} / ${#SEED_ARR[@]} > 0 ? ${NSLOTS:-8} / ${#SEED_ARR[@]} : 1 ))
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+run_seed() {  # seed, GPU
+  local args=(--alpha "$ALPHA" --seed "$1" --save-schedule "$SCHEDULE" --num-workers 3)
+  CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase1.json \
+      "${args[@]}" || return
+  for n in 0 16; do
+    CUDA_VISIBLE_DEVICES=$2 python -m plasticity.train --config configs/cmnist_phase2.json \
+        "${args[@]}" --branch-n "$n" --phase2-epochs "$EPOCHS" || return
+  done
+}
+pids=()
+for i in "${!SEED_ARR[@]}"; do
+  run_seed "${SEED_ARR[$i]}" "${GPUS[$i]}" &
+  pids+=($!)
+done
+wait_all

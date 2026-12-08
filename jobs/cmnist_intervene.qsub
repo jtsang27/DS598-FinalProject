@@ -1,0 +1,58 @@
+#!/bin/bash -l
+#$ -P ds598ns
+#$ -l gpus=2
+#$ -l gpu_c=7.0
+#$ -l h_rt=02:00:00
+#$ -l mem_free=32G
+#$ -pe smp 8
+#$ -j y
+#$ -o logs/sge/
+#$ -N cmnist_int
+# Pause-and-switch intervention (Ref only): branch Phase 2 from the existing Phase-1 checkpoints
+# at each N in NS (default "0 16"), with a new learning rate and/or weight decay from the switch
+# onward. Phase 1 is not retrained. N = 0 with an override is the fresh model trained with the
+# new setting (the "own fresh" baseline). One seed per submission, one GPU per branch run:
+# request as many GPUs as there are N values (the #$ line above asks for 2; a -l on the qsub
+# command line overrides it), e.g.
+#   qsub -v SEED=0,P2LR=0.1 jobs/cmnist_intervene.qsub                       (N = 0 and 16)
+#   qsub -l gpus=3 -v SEED=0,P2WD=0,NS="0 4 16" jobs/cmnist_intervene.qsub   (3 runs, 3 GPUs)
+#   qsub -l gpus=1 -v SEED=2,P2LR=0.01,NS=4 jobs/cmnist_intervene.qsub
+# jobs/submit_switch.sh prints (or with --go submits) these lines for every run still missing.
+# P2WD=0 is a real override (weight decay off), giving run ids ending _p2wd0.0_N<n>ep.
+# Controls are the existing Phase-2 runs (same setting, no override).
+# Resubmit the same command to resume; finished runs exit immediately.
+
+cd /projectnb/ds598ns/projects/Team2project
+module load python3/3.12.4
+source env/bin/activate
+set -euo pipefail
+umask 002
+nvidia-smi -L
+IFS=, read -r -a GPUS <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
+echo "assigned GPUs: ${GPUS[*]}"
+
+SEED=${SEED:-0}
+EPOCHS=${EPOCHS:-20}
+read -r -a NS <<< "${NS:-0 16}"
+OVERRIDE=()
+[ -n "${P2LR:-}" ] && OVERRIDE+=(--phase2-lr "$P2LR")
+[ -n "${P2WD:-}" ] && OVERRIDE+=(--phase2-weight-decay "$P2WD")
+if [ "${#OVERRIDE[@]}" -eq 0 ]; then echo "set P2LR and/or P2WD" >&2; exit 2; fi
+if [ "${#NS[@]}" -eq 0 ]; then echo "NS is empty" >&2; exit 2; fi
+if [ "${#NS[@]}" -gt "${#GPUS[@]}" ]; then
+  echo "need ${#NS[@]} GPUs for NS=\"${NS[*]}\" but only ${#GPUS[@]} assigned (${GPUS[*]});" \
+       "submit with -l gpus=${#NS[@]}" >&2
+  exit 2
+fi
+export OMP_NUM_THREADS=$(( ${NSLOTS:-8} / ${#NS[@]} > 0 ? ${NSLOTS:-8} / ${#NS[@]} : 1 ))
+source jobs/wait_all.sh   # wait_all: collect every run's status, stop siblings on failure
+pids=()
+i=0
+for n in "${NS[@]}"; do
+  CUDA_VISIBLE_DEVICES=${GPUS[$i]} python -m plasticity.train --config configs/cmnist_phase2.json \
+      --seed "$SEED" --branch-n "$n" --save-schedule sparse --num-workers 3 \
+      --phase2-epochs "$EPOCHS" "${OVERRIDE[@]}" &
+  pids+=($!)
+  i=$((i + 1))
+done
+wait_all
