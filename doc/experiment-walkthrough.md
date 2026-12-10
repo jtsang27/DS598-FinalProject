@@ -20,6 +20,17 @@ We let a model learn only the easy clue for a while. Then we take that clue away
 
 Our proposal asked two things: does this slowdown happen, and can **hyperparameters** make it bigger or smaller (or undo it)?
 
+**The project in one paragraph (ready to say):**
+
+> Our question is: if a model first learns an easy feature, colour (a low-order statistic), does it learn the harder feature, shape (a higher-order statistic), more slowly later than a fresh model? And can hyperparameters, or a change at the switch, reduce that slowdown?
+>
+> We use Colored MNIST with ResNet-18. In the colour phase, each digit has its own colour, so colour gives the answer. After N epochs we switch to random colours, so only shape works. The fresh model (N = 0) skips the colour phase. We measure how many steps each model needs to reach 90% of the fresh model's final shape accuracy, and divide by the fresh model's steps: that's the slowdown ratio.
+>
+> We tested three things:
+> 1. **Settings:** learning rate, weight decay, batch size, starting weight size and batch norm, kept the same before and after the switch.
+> 2. **A change at the switch:** we paused early (epoch 4) or late (epoch 16) and changed only the learning rate or weight decay.
+> 3. **A weaker shortcut:** colour matched the digit only 25%, 50% or 75% of the time.
+
 ---
 
 ## 2. Three words to know
